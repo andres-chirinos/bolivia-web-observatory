@@ -1,0 +1,10 @@
+gob.bo
+agetic.gob.bo
+ine.gob.bo
+bcb.gob.bo
+aduana.gob.bo
+impuestos.gob.bo
+minsalud.gob.bo
+minedu.gob.bo
+economiayfinanzas.gob.bo
+lapaz.bo

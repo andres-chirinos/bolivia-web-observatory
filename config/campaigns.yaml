@@ -1,0 +1,34 @@
+# Configuración de campañas y almacenamiento externo del Observatorio de la Web Boliviana.
+# Nota: `warehouse/`, `vault/` y `exports/` están excluidos de Git (.gitignore) y se
+# sincronizan hacia Kaggle (solo TLP:CLEAR), Google Drive/S3/R2 (vía rclone) o Hugging Face.
+
+toolkit:
+  bundle_path: "../crtsh_scanner"
+  binary_id: "recon-cli"
+  min_trust: "discovery"
+  crtsh_source: "db"  # "db" (PostgreSQL) o "web" (HTTP API)
+
+paths:
+  warehouse_dir: "warehouse"
+  vault_dir: "vault"
+  exports_dir: "exports"
+
+execution:
+  max_workers: 10
+  warc_depth: 1
+  warc_quota_mb: 25
+  warc_browser_depth: 1
+  warc_browser_max_pages: 10
+
+publishing:
+  # Solo se exportan tablas TLP:CLEAR (nunca `whois_private/` ni campos PII).
+  kaggle:
+    dataset_slug: "andreschirinos/bolivia-web-observatory"
+    title: "Observatorio de la Web Boliviana (Datos Públicos TLP:CLEAR)"
+    license: "CC-BY-4.0"
+  rclone:
+    public_remote: "gdrive:bolivia-web-observatory/public"
+    private_remote: "gdrive:bolivia-web-observatory/private"
+    vault_remote: "gdrive:bolivia-web-observatory/vault"
+  huggingface:
+    repo_id: "andreschirinos/bolivia-web-observatory"

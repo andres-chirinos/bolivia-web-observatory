@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bolivia-web-observatory"
+version = "0.1.0"
+description = "Observatorio de la Web Boliviana — consumidor ODKN v0.4 de crtsh_scanner con DuckDB/Parquet, bóveda WARC/PNG y exportadores externos (Kaggle, Drive/rclone, Hugging Face)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "duckdb>=1.1",
+    "pyarrow>=18.0",
+    "pyyaml>=6.0",
+    "publicsuffixlist>=1.0",
+]
+
+[project.optional-dependencies]
+publish = [
+    "kaggle>=1.6",
+    "huggingface-hub>=0.25",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+observatory-cli = "observatory.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

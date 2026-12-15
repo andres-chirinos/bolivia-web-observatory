@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+
+# Environment & credentials (never commit)
+.env
+.env.*
+kaggle.json
+rclone.conf
+
+# Observatory data stores (NEVER commit to Git — sync to Kaggle / Google Drive / R2 / S3 / HF)
+warehouse/
+vault/
+exports/
+*.parquet
+*.duckdb
+*.duckdb.wal
+*.warc
+*.warc.gz
+*.cdx
+*.png

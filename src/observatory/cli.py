@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Command-line interface (`observatory-cli`) for bolivia-web-observatory."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from observatory.campaigns.archive import run_archive
+from observatory.campaigns.discover import run_discovery
+from observatory.campaigns.monitor import run_monitor
+from observatory.campaigns.web_profile import run_web_profile
+from observatory.campaigns.whois_refresh import run_whois_refresh
+from observatory.config import load_config, load_seed_lines
+from observatory.exporters.public_bundle import (
+    export_public_snapshot,
+    publish_to_huggingface,
+    publish_to_kaggle,
+    sync_with_rclone,
+)
+from observatory.metrics.build_indicators import write_indicators_json
+from observatory.odkn_runner import ODKNToolRunner
+from observatory.storage import ContentVault, Warehouse
+
+
+def _resolve_domains(args: argparse.Namespace, warehouse: Warehouse) -> list[str]:
+    domains: list[str] = []
+    if getattr(args, "domain", None):
+        domains.extend(args.domain)
+    if getattr(args, "seeds", None):
+        domains.extend(load_seed_lines([Path(p) for p in args.seeds]))
+    if not domains:
+        domains = warehouse.list_known_domains()
+    return sorted({d.strip().lower() for d in domains if d.strip()})
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="observatory-cli",
+        description="Observatorio de la Web Boliviana — orquestador ODKN v0.4 sobre crtsh_scanner.",
+    )
+    parser.add_argument("--config", default=None, help="Ruta a config/campaigns.yaml")
+    parser.add_argument("--bundle", default=None, help="Override ruta al bundle ODKN crtsh_scanner")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # discover
+    p_disc = sub.add_parser("discover", help="Descubre dominios desde seeds + NIC.BO + crt.sh (db/web)")
+    p_disc.add_argument("--seeds", nargs="+", required=True, help="Archivo(s) de dominios semilla")
+    p_disc.add_argument("--keywords", nargs="+", default=None, help="Archivo(s) de palabras clave NIC.BO")
+    p_disc.add_argument("--crtsh-source", choices=("db", "web"), default=None)
+
+    # whois-refresh
+    p_whois = sub.add_parser("whois-refresh", help="Refresca WHOIS .bo vencidos (fecha_corte <= hoy) con split TLP")
+    p_whois.add_argument("--domain", nargs="+", default=None)
+    p_whois.add_argument("--seeds", nargs="+", default=None)
+
+    # monitor
+    p_mon = sub.add_parser("monitor", help="Monitoreo concurrente DNS/IP/Ping/HTTP/TLS")
+    p_mon.add_argument("--domain", nargs="+", default=None)
+    p_mon.add_argument("--seeds", nargs="+", default=None)
+    p_mon.add_argument("--workers", type=int, default=None)
+
+    # profile
+    p_prof = sub.add_parser("profile", help="Perfila stack (tech-detect), metadatos/grafo, dns-sec y wayback-cdx")
+    p_prof.add_argument("--domain", nargs="+", default=None)
+    p_prof.add_argument("--seeds", nargs="+", default=None)
+    p_prof.add_argument("--workers", type=int, default=None)
+
+    # archive
+    p_arch = sub.add_parser("archive", help="Archiva sitios en WARC (wget o browser) + bóveda SHA-256 + opcional Wayback Save")
+    p_arch.add_argument("--domain", nargs="+", default=None)
+    p_arch.add_argument("--seeds", nargs="+", default=None)
+    p_arch.add_argument("--engine", choices=("wget", "browser"), default="wget")
+    p_arch.add_argument("--depth", type=int, default=1)
+    p_arch.add_argument("--snapshot", action="store_true", help="Capturar también PNG + terceros vía web-snapshot")
+    p_arch.add_argument("--wayback-save", action="store_true", help="Enviar también URLs a Wayback Save Page Now")
+
+    # indicators
+    p_ind = sub.add_parser("indicators", help="Calcula indicadores agregados DuckDB (TLP:CLEAR)")
+    p_ind.add_argument("--out", default=None, help="Ruta JSON de salida (default: exports/indicators.json)")
+
+    # export-public
+    p_exp = sub.add_parser("export-public", help="Exporta tablas TLP:CLEAR + dataset-metadata.json para Kaggle/HF")
+    p_exp.add_argument("--out-dir", default=None)
+
+    # sync
+    p_sync = sub.add_parser("sync", help="Publica o sincroniza hacia Kaggle, Google Drive/R2/S3 (rclone) o Hugging Face")
+    p_sync.add_argument("--target", choices=("kaggle", "rclone", "hf"), required=True)
+    p_sync.add_argument("--source", choices=("public", "warehouse", "vault"), default="public")
+    p_sync.add_argument("--remote", default=None, help="Remoto rclone (ej. gdrive:bolivia-web-observatory/vault)")
+    p_sync.add_argument("--include-private", action="store_true", help="Permitir sync de whois_private (solo rclone privado)")
+    p_sync.add_argument("--create", action="store_true", help="Crear dataset nuevo en Kaggle (primera publicación)")
+    p_sync.add_argument("--message", default="Update Bolivia Web Observatory snapshot")
+    p_sync.add_argument("--dry-run", action="store_true", help="Muestra la acción sin ejecutar subida remota")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    cfg = load_config(Path(args.config) if args.config else None)
+    bundle_path = Path(args.bundle).resolve() if args.bundle else cfg.bundle_path
+
+    warehouse = Warehouse(cfg.warehouse_dir)
+    vault = ContentVault(cfg.vault_dir)
+    runner = ODKNToolRunner(bundle_path, binary_path=cfg.binary_path, min_trust=cfg.min_trust)
+
+    if args.command == "discover":
+        seed_domains = load_seed_lines([Path(p) for p in args.seeds])
+        nic_kw = load_seed_lines([Path(p) for p in args.keywords]) if args.keywords else []
+        res = run_discovery(
+            runner,
+            warehouse,
+            seed_domains=seed_domains,
+            nic_keywords=nic_kw,
+            crtsh_source=args.crtsh_source or cfg.crtsh_source,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.command == "whois-refresh":
+        domains = _resolve_domains(args, warehouse)
+        res = run_whois_refresh(runner, warehouse, domains=domains)
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.command == "monitor":
+        domains = _resolve_domains(args, warehouse)
+        res = run_monitor(runner, warehouse, domains=domains, max_workers=args.workers or cfg.max_workers)
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.command == "profile":
+        domains = _resolve_domains(args, warehouse)
+        res = run_web_profile(runner, warehouse, domains=domains, max_workers=args.workers or cfg.max_workers)
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.command == "archive":
+        domains = _resolve_domains(args, warehouse)
+        res = run_archive(
+            runner,
+            warehouse,
+            vault,
+            domains=domains,
+            engine=args.engine,
+            depth=args.depth,
+            include_snapshot=args.snapshot,
+            submit_wayback=args.wayback_save,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.command == "indicators":
+        out_path = Path(args.out) if args.out else (cfg.exports_dir / "indicators.json")
+        data = write_indicators_json(warehouse, out_path)
+        print(json.dumps(data, indent=2, default=str))
+        return 0
+
+    if args.command == "export-public":
+        out_dir = Path(args.out_dir) if args.out_dir else (cfg.exports_dir / "public_snapshot")
+        kcfg = cfg.publishing.get("kaggle") or {}
+        manifest = export_public_snapshot(
+            warehouse,
+            out_dir,
+            kaggle_slug=str(kcfg.get("dataset_slug", "andreschirinos/bolivia-web-observatory")),
+            title=str(kcfg.get("title", "Observatorio de la Web Boliviana (Datos Públicos TLP:CLEAR)")),
+            license_name=str(kcfg.get("license", "CC-BY-4.0")),
+        )
+        print(json.dumps(manifest, indent=2))
+        return 0
+
+    if args.command == "sync":
+        public_dir = cfg.exports_dir / "public_snapshot"
+        if args.target == "kaggle":
+            if args.source != "public":
+                raise SystemExit("Kaggle solo acepta --source public (TLP:CLEAR sin PII).")
+            cmd = publish_to_kaggle(public_dir, message=args.message, create_new=args.create, dry_run=args.dry_run)
+            print(json.dumps({"target": "kaggle", "dry_run": args.dry_run, "command": cmd}, indent=2))
+            return 0
+
+        if args.target == "hf":
+            if args.source != "public":
+                raise SystemExit("Hugging Face solo acepta --source public (TLP:CLEAR sin PII).")
+            repo_id = str((cfg.publishing.get("huggingface") or {}).get("repo_id", "andreschirinos/bolivia-web-observatory"))
+            info = publish_to_huggingface(public_dir, repo_id=repo_id, commit_message=args.message, dry_run=args.dry_run)
+            print(json.dumps(info, indent=2))
+            return 0
+
+        if args.target == "rclone":
+            rcfg = cfg.publishing.get("rclone") or {}
+            src_map = {
+                "public": (public_dir, rcfg.get("public_remote", "gdrive:bolivia-web-observatory/public")),
+                "warehouse": (cfg.warehouse_dir, rcfg.get("private_remote", "gdrive:bolivia-web-observatory/private")),
+                "vault": (cfg.vault_dir, rcfg.get("vault_remote", "gdrive:bolivia-web-observatory/vault")),
+            }
+            src_dir, default_remote = src_map[args.source]
+            remote = args.remote or default_remote
+            cmd = sync_with_rclone(
+                src_dir,
+                remote=remote,
+                include_private=args.include_private,
+                dry_run=args.dry_run,
+            )
+            print(json.dumps({"target": "rclone", "dry_run": args.dry_run, "command": cmd}, indent=2))
+            return 0
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

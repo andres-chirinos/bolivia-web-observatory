@@ -1,0 +1,20 @@
+# Registro local del operador para ejecución `cli-sandbox` (ODKN v0.3/v0.4).
+# Ajusta `abs_path` y `sha256` a tu entorno o utiliza las imágenes OCI de `crtsh_scanner`.
+# Las credenciales (`OPEN_RANK_API_KEY`, `IA_ACCESS_KEY`, `IA_SECRET_KEY`) nunca se escriben
+# aquí ni en `.odkn/access/`; se inyectan desde el entorno o gestor de secretos del operador.
+
+binaries:
+  recon-cli:
+    execution_mode: "operator-local-binary"
+    allow_third_party_adapters: true
+    env_vars_allowed_by_operator:
+      - OPEN_RANK_API_KEY
+      - IA_ACCESS_KEY
+      - IA_SECRET_KEY
+    network_allowlist_notes:
+      - "crt.sh (HTTPS 443 y PostgreSQL 5432)"
+      - "nic.bo (HTTPS 443)"
+      - "ip.guide (HTTPS 443)"
+      - "openpagerank.com (HTTPS 443)"
+      - "web.archive.org (HTTPS 443)"
+      - "Dominios objetivo .bo (DNS 53, ICMP, HTTP 80, HTTPS 443)"
