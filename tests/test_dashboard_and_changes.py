@@ -149,6 +149,12 @@ def test_monitor_and_conditional_archive_and_dashboard_build(tmp_path):
     assert (dash_dir / "data.json").is_file()
     assert (dash_dir / ".nojekyll").is_file()
     assert "innerHTML" not in (dash_dir / "app.js").read_text(encoding="utf-8")
+    assert "countries" in payload and "asns" in payload
+    assert "web_graph" in payload and "nodes" in payload["web_graph"] and "edges" in payload["web_graph"]
+
+    astro_client = Path(__file__).resolve().parent.parent / "web" / "src" / "scripts" / "observatoryClient.ts"
+    assert astro_client.is_file()
+    assert "innerHTML" not in astro_client.read_text(encoding="utf-8")
 
 
 def test_monthly_discovery_updates_discovered_bo_seed_file(tmp_path):

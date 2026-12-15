@@ -1,0 +1,41 @@
+---
+interface Props {
+  baseUrl: string;
+}
+const { baseUrl } = Astro.props;
+---
+
+<header class="topbar">
+  <div class="shell topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">.bo</div>
+      <div>
+        <h1 class="brand-title">Observatorio de la Web Boliviana</h1>
+        <p class="brand-sub">Estado · Modelo OSI / TCP-IP · Tecnologías · Grafo · Archivo (ODKN v0.4)</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <span id="global-status-chip" class="status-summary-chip" data-state="ok">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="global-status-text">Cargando estado…</span>
+      </span>
+      <span id="generated-at" class="meta-time">—</span>
+      <label class="sr-only" for="theme-select">Tema de color</label>
+      <select id="theme-select" class="theme-select" aria-label="Tema de color">
+        <option value="system">Tema: Sistema</option>
+        <option value="light">Tema: Claro</option>
+        <option value="dark">Tema: Oscuro</option>
+      </select>
+    </div>
+  </div>
+</header>
+
+<div class="mode-banner" id="data-mode-banner" hidden>
+  <div class="shell mode-banner-inner">
+    <span id="data-mode-text">
+      Mostrando conjunto de muestra inicial. Cuando GitHub Actions ejecute el primer monitoreo, se cargarán las mediciones reales desde <code data-base={baseUrl}>data/observatory.json</code>.
+    </span>
+    <span class="mono">TLP:CLEAR · Sin PII</span>
+  </div>
+</div>

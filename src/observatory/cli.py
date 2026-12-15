@@ -200,7 +200,13 @@ def main(argv: list[str] | None = None) -> int:
         sf = Path(args.state_file) if args.state_file else cfg.state_file
         out_dir = Path(args.out_dir) if args.out_dir else cfg.dashboard_dir
         payload = build_dashboard(sf, out_dir, warehouse=warehouse)
-        print(json.dumps({"dashboard_dir": str(out_dir), "summary": payload["summary"]}, indent=2))
+        astro_out = None
+        if args.astro_data_out:
+            astro_path = Path(args.astro_data_out)
+            astro_path.parent.mkdir(parents=True, exist_ok=True)
+            astro_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            astro_out = str(astro_path)
+        print(json.dumps({"dashboard_dir": str(out_dir), "astro_data_out": astro_out, "summary": payload["summary"]}, indent=2))
         return 0
 
     if args.command == "indicators":

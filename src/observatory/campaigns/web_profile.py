@@ -124,6 +124,9 @@ def run_web_profile(
             if techs:
                 obs["technologies"] = techs
                 obs["tech_fingerprint"] = compute_tech_fingerprint(techs)
+            ext_domains = sorted({r["target_domain"] for r in part["web_graph_edges"] if r.get("target_domain")})
+            if ext_domains:
+                obs["external_domains"] = ext_domains[:40]
             if part["dns_sec"]:
                 d = part["dns_sec"][0]
                 obs["dns_has_spf"] = str(d.get("dns_has_spf")) == "True"

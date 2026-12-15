@@ -1,0 +1,30 @@
+---
+const tabs = [
+  { id: 'status', layer: 'BASE', label: 'Estado (.bo)' },
+  { id: 'network', layer: 'L1–L4', label: 'Capas OSI y Red' },
+  { id: 'tech', layer: 'L5–L7', label: 'Tecnologías y Seguridad' },
+  { id: 'graph', layer: 'GRAFO', label: 'Conexiones entre Sitios' },
+  { id: 'archive', layer: 'HIST', label: 'Archivo y Crecimiento' },
+];
+---
+
+<nav class="tabstrip-bar" aria-label="Capas de exploración del observatorio">
+  <div class="shell">
+    <div id="obs-tablist" class="tablist" role="tablist" aria-label="Vistas por capa OSI/TCP-IP">
+      {tabs.map((tab, idx) => (
+        <button
+          type="button"
+          role="tab"
+          id={`tab-${tab.id}`}
+          class="tab-btn"
+          data-tab={tab.id}
+          aria-selected={idx === 0 ? 'true' : 'false'}
+          tabindex={idx === 0 ? '0' : '-1'}
+        >
+          <span class="tab-layer-tag">{tab.layer}</span>
+          <span>{tab.label}</span>
+        </button>
+      ))}
+    </div>
+  </div>
+</nav>

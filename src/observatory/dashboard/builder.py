@@ -49,6 +49,9 @@ def build_dashboard_payload(
     tech_counter: collections.Counter[str] = collections.Counter()
     sector_counter: collections.Counter[str] = collections.Counter()
     monthly_discovery: collections.Counter[str] = collections.Counter()
+    country_counter: collections.Counter[str] = collections.Counter()
+    asn_meta: dict[str, dict[str, Any]] = {}
+    graph_edges_set: set[tuple[str, str]] = set()
 
     up_count = 0
     down_count = 0
@@ -75,12 +78,35 @@ def build_dashboard_payload(
             archived_in_wayback += 1
 
         country = str(entry.get("country") or "")
-        if "bolivia" in country.lower():
+        is_bo_hosted = "bolivia" in country.lower()
+        if is_bo_hosted:
             hosted_in_bolivia += 1
+        if country:
+            country_counter[country] += 1
+
+        asn = str(entry.get("asn") or "")
+        org = str(entry.get("org") or entry.get("isp") or "")
+        if asn or org:
+            asn_key = asn or org
+            if asn_key not in asn_meta:
+                asn_meta[asn_key] = {
+                    "asn": asn or "—",
+                    "org": org or asn,
+                    "country": country or "Desconocido",
+                    "is_bolivia": is_bo_hosted,
+                    "count": 0,
+                }
+            asn_meta[asn_key]["count"] += 1
 
         techs = list(entry.get("technologies") or [])
         for t in techs:
             tech_counter[str(t)] += 1
+
+        ext_domains = list(entry.get("external_domains") or [])
+        for target_dom in ext_domains:
+            td = str(target_dom).strip().lower()
+            if td and td != domain:
+                graph_edges_set.add((domain, td))
 
         sector = _classify_sector(domain)
         sector_counter[sector] += 1
@@ -100,16 +126,27 @@ def build_dashboard_payload(
                 "status": status,
                 "http_status": entry.get("http_status", 0),
                 "ping_ms": entry.get("ping_ms", -1),
+                "final_url": str(entry.get("final_url") or f"https://{domain}/"),
                 "title": str(entry.get("title") or ""),
                 "server": str(entry.get("server") or ""),
+                "ip": str(entry.get("ip") or ""),
+                "asn": asn,
+                "isp": str(entry.get("isp") or org),
+                "org": org,
                 "country": country,
-                "org": str(entry.get("org") or ""),
+                "is_hosted_in_bolivia": is_bo_hosted,
+                "traceroute_hops": list(entry.get("traceroute_hops") or []),
                 "tls_cert_valid": tls_valid,
                 "tls_version": str(entry.get("tls_version") or ""),
+                "tls_cipher": str(entry.get("tls_cipher") or ""),
+                "tls_days_to_expiry": entry.get("tls_days_to_expiry"),
                 "ssl_expiry": str(entry.get("ssl_expiry") or ""),
+                "ssl_issuer": str(entry.get("ssl_issuer") or ""),
                 "technologies": techs,
+                "external_domains": ext_domains,
                 "dns_has_spf": bool(entry.get("dns_has_spf", False)),
                 "dns_has_dmarc": bool(entry.get("dns_has_dmarc", False)),
+                "dns_has_caa": bool(entry.get("dns_has_caa", False)),
                 "dns_has_dnssec": bool(entry.get("dns_has_dnssec", False)),
                 "wb_total_snapshots": wb_snaps if isinstance(wb_snaps, int) else 0,
                 "wb_latest_archive_url": str(entry.get("wb_latest_archive_url") or ""),
@@ -124,6 +161,51 @@ def build_dashboard_payload(
             }
         )
 
+    # Merge any warehouse web_graph_edges into the graph payload
+    if warehouse is not None:
+        try:
+            wg_rows = warehouse.query_dicts(
+                "SELECT DISTINCT source_domain, target_domain FROM web_graph_edges LIMIT 2000"
+            )
+            for row in wg_rows:
+                src = str(row.get("source_domain") or "").strip().lower()
+                dst = str(row.get("target_domain") or "").strip().lower()
+                if src and dst and src != dst:
+                    graph_edges_set.add((src, dst))
+        except Exception:
+            pass
+
+    site_by_domain = {s["domain"]: s for s in sites}
+    in_degree: collections.Counter[str] = collections.Counter()
+    out_degree: collections.Counter[str] = collections.Counter()
+    edges_list: list[dict[str, Any]] = []
+    for src, dst in sorted(graph_edges_set):
+        out_degree[src] += 1
+        in_degree[dst] += 1
+        edges_list.append(
+            {
+                "source": src,
+                "target": dst,
+                "internal_bo": dst.endswith(".bo"),
+            }
+        )
+
+    node_ids = set(site_by_domain.keys()) | {e["source"] for e in edges_list} | {e["target"] for e in edges_list}
+    nodes_list: list[dict[str, Any]] = []
+    for nid in sorted(node_ids):
+        site_info = site_by_domain.get(nid)
+        nodes_list.append(
+            {
+                "id": nid,
+                "is_monitored": site_info is not None,
+                "is_bo": nid.endswith(".bo"),
+                "sector": site_info["sector"] if site_info else ("Externo (.bo)" if nid.endswith(".bo") else "Terceros / CDN"),
+                "status": site_info["status"] if site_info else "external",
+                "in_degree": in_degree[nid],
+                "out_degree": out_degree[nid],
+            }
+        )
+
     total = len(sites)
     down_sites = [s for s in sites if s["status"] == "down"]
     down_sites.sort(key=lambda s: (-s["consecutive_failures"], s["domain"]))
@@ -135,6 +217,11 @@ def build_dashboard_payload(
     )
 
     monthly_series = [{"month": m, "new_domains": c} for m, c in sorted(monthly_discovery.items())]
+    countries_series = [
+        {"country": c, "count": cnt, "is_bolivia": "bolivia" in c.lower()}
+        for c, cnt in country_counter.most_common(12)
+    ]
+    asns_series = sorted(asn_meta.values(), key=lambda a: (-a["count"], a["asn"]))[:15]
 
     return {
         "generated_at": now.isoformat(),
@@ -149,11 +236,20 @@ def build_dashboard_payload(
             "archived_sites": archived_in_wayback,
             "archived_pct": round((archived_in_wayback / total) * 100.0, 1) if total else 0.0,
             "hosted_in_bolivia": hosted_in_bolivia,
+            "hosted_in_bolivia_pct": round((hosted_in_bolivia / total) * 100.0, 1) if total else 0.0,
             "sites_with_detected_changes": changed_recently,
+            "graph_nodes": len(nodes_list),
+            "graph_edges": len(edges_list),
         },
         "top_technologies": [{"name": k, "count": v} for k, v in tech_counter.most_common(15)],
         "sectors": [{"sector": k, "count": v} for k, v in sector_counter.most_common()],
+        "countries": countries_series,
+        "asns": asns_series,
         "monthly_discovery": monthly_series,
+        "web_graph": {
+            "nodes": nodes_list,
+            "edges": edges_list,
+        },
         "down_sites": down_sites,
         "recent_changes": recent_changes[:30],
         "sites": sites,

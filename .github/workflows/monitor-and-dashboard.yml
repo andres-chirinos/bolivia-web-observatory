@@ -61,9 +61,24 @@ jobs:
             --seeds seeds/gob_bo.txt seeds/edu_bo.txt seeds/medios_bo.txt seeds/discovered_bo.txt \
             | tee /tmp/monitor-summary.json
 
-      - name: Build static GitHub Pages dashboard
+      - name: Export observatory JSON payload for Astro dashboard
         run: |
-          observatory-cli build-dashboard
+          observatory-cli build-dashboard --astro-data-out web/public/data/observatory.json
+
+      - name: Set up Node.js 22 for Astro dashboard
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build Astro interactive dashboard
+        working-directory: web
+        env:
+          ASTRO_BASE_PATH: /${{ github.event.repository.name }}
+        run: |
+          npm ci
+          npm run build
 
       - name: Optional sync warehouse & WARC vault to Google Drive / R2 / S3 (rclone)
         if: ${{ secrets.RCLONE_CONFIG_DATA != '' }}
@@ -93,10 +108,10 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload dashboard artifact for GitHub Pages
+      - name: Upload Astro dashboard artifact for GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dashboard
+          path: web/dist
 
   deploy-pages:
     needs: monitor-and-build

@@ -72,6 +72,11 @@ def run_monitor_and_conditional_archive(
                 server=m_row.get("server", ""),
             )
             obs = {**m_row, "content_fingerprint": cfp}
+            if t_row:
+                obs["tls_cipher"] = t_row.get("tls_cipher", "")
+                obs["tls_days_to_expiry"] = t_row.get("tls_days_to_expiry")
+                if t_row.get("tls_issuer"):
+                    obs["ssl_issuer"] = t_row["tls_issuer"]
             prev = state.get(host)
 
             decision = decide_archive_action(host, prev, obs, policy, now=now)
