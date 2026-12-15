@@ -200,11 +200,13 @@ def test_outage_history_lifecycle_and_subdomain_grouping(tmp_path):
     wh = Warehouse(tmp_path / "warehouse")
     wh.append_rows("domains_catalog", [{"domain": "umsa.bo"}, {"domain": "sia.umsa.bo"}])
     sf = tmp_path / "state" / "site_state.json"
-    save_site_state(sf, {"umsa.bo": st})
+    sub_st = update_domain_state(None, {"is_active": True, "http_status": 200, "technologies": ["Moodle", "PHP"]}, now=t1)
+    save_site_state(sf, {"umsa.bo": st, "sia.umsa.bo": sub_st})
 
     payload = build_dashboard_payload(sf, warehouse=wh, now=t1)
-    umsa = payload["sites"][0]
-    assert any(sub["host"] == "sia.umsa.bo" for sub in umsa["subdomains"])
+    umsa = next(s for s in payload["sites"] if s["domain"] == "umsa.bo")
+    sia = next(sub for sub in umsa["subdomains"] if sub["host"] == "sia.umsa.bo")
+    assert "Moodle" in sia["technologies"]
     assert any(
         e["source"] == "umsa.bo" and e["target"] == "sia.umsa.bo" and e["relation"] == "subdomain"
         for e in payload["web_graph"]["edges"]

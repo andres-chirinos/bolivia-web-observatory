@@ -15,6 +15,25 @@ html {
 body {
   margin: 0;
   min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  color: inherit;
+}
+
+select option {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+input::placeholder {
+  color: var(--ink-subtle);
 }
 
 a {
@@ -78,7 +97,7 @@ code,
   height: 34px;
   border-radius: var(--radius-sm);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   font-family: var(--font-mono);
   font-weight: 600;
   font-size: 0.85rem;
@@ -94,6 +113,7 @@ code,
   font-weight: 650;
   letter-spacing: -0.015em;
   line-height: 1.25;
+  color: var(--ink);
 }
 
 .brand-sub {
@@ -464,6 +484,7 @@ code,
 .data-table tbody td {
   padding: 0.72rem 0.85rem;
   vertical-align: middle;
+  color: var(--ink);
 }
 
 .site-cell-domain {
@@ -559,7 +580,7 @@ code,
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 .btn-primary:hover {
@@ -576,7 +597,7 @@ code,
 .btn-chip[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 /* Two-Column Layouts & Bars */

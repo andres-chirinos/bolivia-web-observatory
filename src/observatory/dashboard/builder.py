@@ -197,10 +197,20 @@ def build_dashboard_payload(
         for item in s["subdomains"]:
             if isinstance(item, dict) and item.get("host"):
                 h = str(item["host"]).strip().lower()
-                existing_subs[h] = item
+                sub_entry = dict(item)
+                sib = site_by_domain.get(h)
+                sub_entry["technologies"] = list(sub_entry.get("technologies") or (sib["technologies"] if sib else []))
+                existing_subs[h] = sub_entry
             elif isinstance(item, str) and item.strip():
                 h = item.strip().lower()
-                existing_subs[h] = {"host": h, "role": "Subdominio", "status": "unknown", "connects_to": [parent]}
+                sib = site_by_domain.get(h)
+                existing_subs[h] = {
+                    "host": h,
+                    "role": "Subdominio",
+                    "status": sib["status"] if sib else "unknown",
+                    "technologies": list(sib["technologies"]) if sib else [],
+                    "connects_to": [parent],
+                }
         suffix = f".{parent}"
         for cand in sorted(discovered_all):
             if cand != parent and cand.endswith(suffix) and cand not in existing_subs:
@@ -210,6 +220,7 @@ def build_dashboard_payload(
                     "role": "Subdominio detectado",
                     "status": sib["status"] if sib else "up",
                     "country": sib["country"] if sib else s["country"],
+                    "technologies": list(sib["technologies"]) if sib else [],
                     "connects_to": [parent],
                 }
         s["subdomains"] = list(existing_subs.values())[:25]

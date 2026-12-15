@@ -737,6 +737,11 @@ export async function initObservatory(dataUrl: string): Promise<void> {
           );
           br.appendChild(top);
           br.appendChild(el('div', 'sub-branch-meta', `${sub.role}${sub.country ? ` · ${sub.country}` : ''}`));
+          if (sub.technologies && sub.technologies.length) {
+            const techRow = el('div', 'tag-list');
+            for (const t of sub.technologies) techRow.appendChild(el('span', 'tag', t));
+            br.appendChild(techRow);
+          }
           if (sub.connects_to && sub.connects_to.length) {
             const conns = el('div', 'sub-connections');
             conns.appendChild(el('span', '', 'Conecta con:'));
@@ -1131,7 +1136,9 @@ export async function initObservatory(dataUrl: string): Promise<void> {
         const subs = s.subdomains || [];
         if (!subs.length) return false;
         if (!q) return true;
-        const hay = `${s.domain} ${s.title} ${subs.map((x) => `${x.host} ${x.role} ${(x.connects_to || []).join(' ')}`).join(' ')}`.toLowerCase();
+        const hay = `${s.domain} ${s.title} ${subs
+          .map((x) => `${x.host} ${x.role} ${(x.technologies || []).join(' ')} ${(x.connects_to || []).join(' ')}`)
+          .join(' ')}`.toLowerCase();
         return hay.includes(q);
       });
 
@@ -1164,6 +1171,12 @@ export async function initObservatory(dataUrl: string): Promise<void> {
           );
           br.appendChild(top);
           br.appendChild(el('div', 'sub-branch-meta', `${sub.role}${sub.country ? ` · ${sub.country}` : ''}`));
+
+          if (sub.technologies && sub.technologies.length) {
+            const techRow = el('div', 'tag-list');
+            for (const t of sub.technologies) techRow.appendChild(el('span', 'tag', t));
+            br.appendChild(techRow);
+          }
 
           if (sub.connects_to && sub.connects_to.length) {
             const conns = el('div', 'sub-connections');
@@ -1225,29 +1238,41 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       const renderSitesForTech = () => {
         techSitesHeading.textContent = selectedTech ? `${selectedTech}` : 'Sitios';
         techSitesBox.replaceChildren();
-        const matches = payload.sites.filter((s) => s.technologies.includes(selectedTech));
+        const rows: { host: string; parent: string; isSub: boolean; status: string; country: string }[] = [];
+        for (const s of payload.sites) {
+          if (s.technologies.includes(selectedTech)) {
+            rows.push({ host: s.domain, parent: s.domain, isSub: false, status: s.status, country: s.country || '—' });
+          }
+          for (const sub of s.subdomains || []) {
+            if ((sub.technologies || []).includes(selectedTech)) {
+              rows.push({ host: sub.host, parent: s.domain, isSub: true, status: sub.status, country: sub.country || s.country || '—' });
+            }
+          }
+        }
         const tableWrap = el('div', 'table-wrap');
         const tbl = el('table', 'data-table');
         const thead = el('thead');
         const htr = el('tr');
-        for (const h of ['Sitio', 'Estado', 'Ubicación', '']) {
+        for (const h of ['Sitio / Subdominio', 'Estado', 'Ubicación', '']) {
           const th = el('th', '', h);
           th.scope = 'col';
           htr.appendChild(th);
         }
         thead.appendChild(htr);
         const tb = el('tbody');
-        for (const s of matches) {
+        for (const r of rows) {
           const tr = el('tr');
-          const th = el('th', 'mono', s.domain);
+          const th = el('th');
           th.scope = 'row';
+          th.appendChild(el('div', 'site-cell-domain mono', r.host));
+          if (r.isSub) th.appendChild(el('div', 'kv-label', `Subdominio de ${r.parent}`));
           const tdSt = el('td');
-          tdSt.appendChild(el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status === 'up' ? 'Activo' : 'Caído'));
-          const tdLoc = el('td', '', s.country || '—');
+          tdSt.appendChild(el('span', r.status === 'down' ? 'badge badge-danger' : 'badge badge-ok', r.status === 'down' ? 'Caído' : 'Activo'));
+          const tdLoc = el('td', '', r.country);
           const tdBtn = el('td');
           const b = el('button', 'btn', 'Abrir');
           b.type = 'button';
-          b.addEventListener('click', () => openInspector(s.domain));
+          b.addEventListener('click', () => openInspector(r.parent));
           tdBtn.appendChild(b);
           tr.append(th, tdSt, tdLoc, tdBtn);
           tb.appendChild(tr);

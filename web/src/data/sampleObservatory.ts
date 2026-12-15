@@ -13,6 +13,7 @@ export interface SubdomainInfo {
   role: string;
   status: 'up' | 'down' | 'unknown';
   country?: string;
+  technologies?: string[];
   connects_to?: string[];
 }
 
@@ -173,9 +174,9 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Nginx', 'React', 'Node.js'],
     external_domains: ['agetic.gob.bo', 'minsalud.gob.bo', 'aduana.gob.bo', 'impuestos.gob.bo', 'ine.gob.bo', 'fonts.googleapis.com'],
     subdomains: [
-      { host: 'tramites.gob.bo', role: 'Trámites ciudadanos', status: 'up', country: 'Bolivia', connects_to: ['gob.bo', 'agetic.gob.bo', 'impuestos.gob.bo'] },
-      { host: 'ciudadania.gob.bo', role: 'Ciudadanía Digital', status: 'up', country: 'Bolivia', connects_to: ['gob.bo', 'agetic.gob.bo', 'minsalud.gob.bo'] },
-      { host: 'datos.gob.bo', role: 'Datos abiertos', status: 'up', country: 'Bolivia', connects_to: ['gob.bo', 'ine.gob.bo'] },
+      { host: 'tramites.gob.bo', role: 'Trámites ciudadanos', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'Angular', 'Keycloak'], connects_to: ['gob.bo', 'agetic.gob.bo', 'impuestos.gob.bo'] },
+      { host: 'ciudadania.gob.bo', role: 'Ciudadanía Digital', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'React', 'Node.js'], connects_to: ['gob.bo', 'agetic.gob.bo', 'minsalud.gob.bo'] },
+      { host: 'datos.gob.bo', role: 'Datos abiertos', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'CKAN', 'Python'], connects_to: ['gob.bo', 'ine.gob.bo'] },
     ],
     uptime_history: make30Days([11], []),
     outage_history: [
@@ -225,8 +226,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Nginx', 'React', 'Node.js'],
     external_domains: ['gob.bo', 'umsa.bo', 'fonts.googleapis.com'],
     subdomains: [
-      { host: 'softwarelibre.agetic.gob.bo', role: 'Repositorio y comunidad', status: 'up', country: 'Bolivia', connects_to: ['agetic.gob.bo', 'gob.bo'] },
-      { host: 'test.agetic.gob.bo', role: 'Entorno de pruebas', status: 'up', country: 'Bolivia', connects_to: ['agetic.gob.bo'] },
+      { host: 'softwarelibre.agetic.gob.bo', role: 'Repositorio y comunidad', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'GitLab', 'Ruby'], connects_to: ['agetic.gob.bo', 'gob.bo'] },
+      { host: 'test.agetic.gob.bo', role: 'Entorno de pruebas', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'Node.js'], connects_to: ['agetic.gob.bo'] },
     ],
     uptime_history: make30Days([], []),
     outage_history: [],
@@ -274,10 +275,10 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Nginx', 'WordPress', 'PHP', 'Bootstrap'],
     external_domains: ['agetic.gob.bo', 'umss.edu.bo', 'fonts.googleapis.com', 'cdn.jsdelivr.net'],
     subdomains: [
-      { host: 'sia.umsa.bo', role: 'Sistema académico', status: 'up', country: 'Bolivia', connects_to: ['umsa.bo'] },
-      { host: 'biblioteca.umsa.bo', role: 'Biblioteca y tesis', status: 'up', country: 'Bolivia', connects_to: ['umsa.bo', 'umss.edu.bo'] },
-      { host: 'correo.umsa.bo', role: 'Correo institucional', status: 'up', country: 'Estados Unidos', connects_to: ['umsa.bo'] },
-      { host: 'fcpn.umsa.bo', role: 'Facultad de Ciencias Puras', status: 'down', country: 'Bolivia', connects_to: ['umsa.bo', 'sia.umsa.bo'] },
+      { host: 'sia.umsa.bo', role: 'Sistema académico', status: 'up', country: 'Bolivia', technologies: ['Apache', 'PHP', 'PostgreSQL'], connects_to: ['umsa.bo'] },
+      { host: 'biblioteca.umsa.bo', role: 'Biblioteca y tesis', status: 'up', country: 'Bolivia', technologies: ['Apache', 'DSpace', 'Java'], connects_to: ['umsa.bo', 'umss.edu.bo'] },
+      { host: 'correo.umsa.bo', role: 'Correo institucional', status: 'up', country: 'Estados Unidos', technologies: ['Google Workspace'], connects_to: ['umsa.bo'] },
+      { host: 'fcpn.umsa.bo', role: 'Facultad de Ciencias Puras', status: 'down', country: 'Bolivia', technologies: ['Apache', 'WordPress', 'PHP'], connects_to: ['umsa.bo', 'sia.umsa.bo'] },
     ],
     uptime_history: make30Days([19, 7], []),
     outage_history: [
@@ -328,8 +329,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Apache', 'Drupal', 'PHP'],
     external_domains: ['gob.bo', 'agetic.gob.bo'],
     subdomains: [
-      { host: 'sus.minsalud.gob.bo', role: 'Sistema Único de Salud', status: 'up', country: 'Bolivia', connects_to: ['minsalud.gob.bo', 'gob.bo'] },
-      { host: 'snis.minsalud.gob.bo', role: 'Estadísticas de salud', status: 'down', country: 'Bolivia', connects_to: ['minsalud.gob.bo', 'ine.gob.bo'] },
+      { host: 'sus.minsalud.gob.bo', role: 'Sistema Único de Salud', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'Angular', 'Java'], connects_to: ['minsalud.gob.bo', 'gob.bo'] },
+      { host: 'snis.minsalud.gob.bo', role: 'Estadísticas de salud', status: 'down', country: 'Bolivia', technologies: ['Apache', 'PHP'], connects_to: ['minsalud.gob.bo', 'ine.gob.bo'] },
     ],
     uptime_history: make30Days([14, 9, 2], [1, 0]),
     outage_history: [
@@ -381,8 +382,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Apache', 'PHP'],
     external_domains: ['umsa.bo'],
     subdomains: [
-      { host: 'admision.uatf.edu.bo', role: 'Inscripciones', status: 'down', country: 'Bolivia', connects_to: ['uatf.edu.bo'] },
-      { host: 'moodle.uatf.edu.bo', role: 'Aula virtual', status: 'up', country: 'Bolivia', connects_to: ['uatf.edu.bo'] },
+      { host: 'admision.uatf.edu.bo', role: 'Inscripciones', status: 'down', country: 'Bolivia', technologies: ['Apache', 'PHP'], connects_to: ['uatf.edu.bo'] },
+      { host: 'moodle.uatf.edu.bo', role: 'Aula virtual', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'Moodle', 'PHP'], connects_to: ['uatf.edu.bo'] },
     ],
     uptime_history: make30Days([22, 16, 10], [2, 1, 0]),
     outage_history: [
@@ -434,7 +435,7 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Cloudflare', 'Nginx', 'WordPress', 'PHP'],
     external_domains: ['gob.bo', 'eldeber.com.bo', 'fonts.googleapis.com'],
     subdomains: [
-      { host: 'fotos.abi.bo', role: 'Archivo fotográfico', status: 'down', country: 'Estados Unidos', connects_to: ['abi.bo'] },
+      { host: 'fotos.abi.bo', role: 'Archivo fotográfico', status: 'down', country: 'Estados Unidos', technologies: ['Cloudflare', 'Nginx', 'WordPress'], connects_to: ['abi.bo'] },
     ],
     uptime_history: make30Days([12], [0]),
     outage_history: [
@@ -485,8 +486,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Cloudflare', 'Nginx', 'WordPress'],
     external_domains: ['gob.bo', 'bcb.gob.bo', 'fonts.googleapis.com'],
     subdomains: [
-      { host: 'censo.ine.gob.bo', role: 'Portal del Censo', status: 'up', country: 'Estados Unidos', connects_to: ['ine.gob.bo', 'gob.bo'] },
-      { host: 'anda.ine.gob.bo', role: 'Catálogo de encuestas', status: 'up', country: 'Bolivia', connects_to: ['ine.gob.bo'] },
+      { host: 'censo.ine.gob.bo', role: 'Portal del Censo', status: 'up', country: 'Estados Unidos', technologies: ['Cloudflare', 'React', 'Node.js'], connects_to: ['ine.gob.bo', 'gob.bo'] },
+      { host: 'anda.ine.gob.bo', role: 'Catálogo de encuestas', status: 'up', country: 'Bolivia', technologies: ['Apache', 'PHP'], connects_to: ['ine.gob.bo'] },
     ],
     uptime_history: make30Days([], []),
     outage_history: [],
@@ -534,7 +535,7 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Apache', 'Drupal', 'Bootstrap'],
     external_domains: ['gob.bo', 'ine.gob.bo', 'impuestos.gob.bo'],
     subdomains: [
-      { host: 'bonos.bcb.gob.bo', role: 'Consulta de bonos', status: 'up', country: 'Bolivia', connects_to: ['bcb.gob.bo'] },
+      { host: 'bonos.bcb.gob.bo', role: 'Consulta de bonos', status: 'up', country: 'Bolivia', technologies: ['Apache', 'Java'], connects_to: ['bcb.gob.bo'] },
     ],
     uptime_history: make30Days([], []),
     outage_history: [],
@@ -581,8 +582,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Nginx', 'Bootstrap'],
     external_domains: ['gob.bo', 'impuestos.gob.bo'],
     subdomains: [
-      { host: 'suma.aduana.gob.bo', role: 'Sistema Único de Modernización', status: 'up', country: 'Bolivia', connects_to: ['aduana.gob.bo', 'impuestos.gob.bo'] },
-      { host: 'subastas.aduana.gob.bo', role: 'Subastas electrónicas', status: 'up', country: 'Bolivia', connects_to: ['aduana.gob.bo'] },
+      { host: 'suma.aduana.gob.bo', role: 'Sistema Único de Modernización', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'Angular', 'Java'], connects_to: ['aduana.gob.bo', 'impuestos.gob.bo'] },
+      { host: 'subastas.aduana.gob.bo', role: 'Subastas electrónicas', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'PHP'], connects_to: ['aduana.gob.bo'] },
     ],
     uptime_history: make30Days([15], []),
     outage_history: [
@@ -631,8 +632,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Nginx', 'React'],
     external_domains: ['gob.bo', 'aduana.gob.bo', 'bcb.gob.bo'],
     subdomains: [
-      { host: 'siat.impuestos.gob.bo', role: 'Facturación en línea', status: 'up', country: 'Bolivia', connects_to: ['impuestos.gob.bo', 'gob.bo'] },
-      { host: 'oficinavirtual.impuestos.gob.bo', role: 'Oficina virtual', status: 'up', country: 'Bolivia', connects_to: ['impuestos.gob.bo'] },
+      { host: 'siat.impuestos.gob.bo', role: 'Facturación en línea', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'Angular', 'Java'], connects_to: ['impuestos.gob.bo', 'gob.bo'] },
+      { host: 'oficinavirtual.impuestos.gob.bo', role: 'Oficina virtual', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'Java'], connects_to: ['impuestos.gob.bo'] },
     ],
     uptime_history: make30Days([4], []),
     outage_history: [
@@ -683,8 +684,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Cloudflare', 'WordPress', 'PHP'],
     external_domains: ['gob.bo', 'umsa.bo', 'fonts.googleapis.com'],
     subdomains: [
-      { host: 'igob247.lapaz.bo', role: 'Trámites municipales 24/7', status: 'up', country: 'Estados Unidos', connects_to: ['lapaz.bo', 'gob.bo'] },
-      { host: 'sitservicios.lapaz.bo', role: 'Mapas y catastro', status: 'up', country: 'Bolivia', connects_to: ['lapaz.bo'] },
+      { host: 'igob247.lapaz.bo', role: 'Trámites municipales 24/7', status: 'up', country: 'Estados Unidos', technologies: ['Cloudflare', 'Angular', 'Node.js'], connects_to: ['lapaz.bo', 'gob.bo'] },
+      { host: 'sitservicios.lapaz.bo', role: 'Mapas y catastro', status: 'up', country: 'Bolivia', technologies: ['Apache', 'GeoServer', 'Java'], connects_to: ['lapaz.bo'] },
     ],
     uptime_history: make30Days([], []),
     outage_history: [],
@@ -733,8 +734,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Apache', 'WordPress', 'PHP'],
     external_domains: ['umsa.bo', 'uagrm.edu.bo', 'cdn.jsdelivr.net'],
     subdomains: [
-      { host: 'websis.umss.edu.bo', role: 'Inscripciones WebSISS', status: 'up', country: 'Bolivia', connects_to: ['umss.edu.bo'] },
-      { host: 'campus.umss.edu.bo', role: 'Aulas virtuales', status: 'up', country: 'Bolivia', connects_to: ['umss.edu.bo', 'websis.umss.edu.bo'] },
+      { host: 'websis.umss.edu.bo', role: 'Inscripciones WebSISS', status: 'up', country: 'Bolivia', technologies: ['Apache', 'PHP'], connects_to: ['umss.edu.bo'] },
+      { host: 'campus.umss.edu.bo', role: 'Aulas virtuales', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'Moodle', 'PHP'], connects_to: ['umss.edu.bo', 'websis.umss.edu.bo'] },
     ],
     uptime_history: make30Days([8], []),
     outage_history: [
@@ -784,7 +785,7 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Nginx', 'Bootstrap'],
     external_domains: ['umsa.bo', 'umss.edu.bo', 'fonts.googleapis.com'],
     subdomains: [
-      { host: 'perfil.uagrm.edu.bo', role: 'Perfil estudiantil', status: 'up', country: 'Bolivia', connects_to: ['uagrm.edu.bo'] },
+      { host: 'perfil.uagrm.edu.bo', role: 'Perfil estudiantil', status: 'up', country: 'Bolivia', technologies: ['Nginx', 'ASP.NET'], connects_to: ['uagrm.edu.bo'] },
     ],
     uptime_history: make30Days([], []),
     outage_history: [],
@@ -832,9 +833,9 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Cloudflare', 'WordPress'],
     external_domains: ['umsa.bo', 'fonts.googleapis.com', 'cdn.jsdelivr.net'],
     subdomains: [
-      { host: 'lpz.ucb.edu.bo', role: 'Sede La Paz', status: 'up', country: 'Estados Unidos', connects_to: ['ucb.edu.bo'] },
-      { host: 'cba.ucb.edu.bo', role: 'Sede Cochabamba', status: 'up', country: 'Estados Unidos', connects_to: ['ucb.edu.bo'] },
-      { host: 'scz.ucb.edu.bo', role: 'Sede Santa Cruz', status: 'up', country: 'Estados Unidos', connects_to: ['ucb.edu.bo'] },
+      { host: 'lpz.ucb.edu.bo', role: 'Sede La Paz', status: 'up', country: 'Estados Unidos', technologies: ['Cloudflare', 'WordPress'], connects_to: ['ucb.edu.bo'] },
+      { host: 'cba.ucb.edu.bo', role: 'Sede Cochabamba', status: 'up', country: 'Estados Unidos', technologies: ['Cloudflare', 'WordPress'], connects_to: ['ucb.edu.bo'] },
+      { host: 'scz.ucb.edu.bo', role: 'Sede Santa Cruz', status: 'up', country: 'Estados Unidos', technologies: ['Cloudflare', 'WordPress'], connects_to: ['ucb.edu.bo'] },
     ],
     uptime_history: make30Days([], []),
     outage_history: [],
@@ -882,7 +883,7 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Apache'],
     external_domains: ['umsa.bo'],
     subdomains: [
-      { host: 'ecampus.usfx.bo', role: 'Campus virtual', status: 'up', country: 'Bolivia', connects_to: ['usfx.bo'] },
+      { host: 'ecampus.usfx.bo', role: 'Campus virtual', status: 'up', country: 'Bolivia', technologies: ['Apache', 'Moodle', 'PHP'], connects_to: ['usfx.bo'] },
     ],
     uptime_history: make30Days([13], []),
     outage_history: [
@@ -932,8 +933,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Cloudflare', 'Nginx', 'React'],
     external_domains: ['gob.bo', 'opinion.com.bo', 'fonts.googleapis.com', 'googletagmanager.com'],
     subdomains: [
-      { host: 'radio.eldeber.com.bo', role: 'Radio en vivo', status: 'up', country: 'Estados Unidos', connects_to: ['eldeber.com.bo'] },
-      { host: 'clasificados.eldeber.com.bo', role: 'Clasificados', status: 'up', country: 'Estados Unidos', connects_to: ['eldeber.com.bo'] },
+      { host: 'radio.eldeber.com.bo', role: 'Radio en vivo', status: 'up', country: 'Estados Unidos', technologies: ['Cloudflare', 'React'], connects_to: ['eldeber.com.bo'] },
+      { host: 'clasificados.eldeber.com.bo', role: 'Clasificados', status: 'up', country: 'Estados Unidos', technologies: ['Cloudflare', 'Nginx', 'React'], connects_to: ['eldeber.com.bo'] },
     ],
     uptime_history: make30Days([], []),
     outage_history: [],
@@ -982,7 +983,7 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Nginx', 'Bootstrap'],
     external_domains: ['eldeber.com.bo', 'umss.edu.bo', 'googletagmanager.com'],
     subdomains: [
-      { host: 'impresa.opinion.com.bo', role: 'Edición impresa', status: 'up', country: 'Estados Unidos', connects_to: ['opinion.com.bo'] },
+      { host: 'impresa.opinion.com.bo', role: 'Edición impresa', status: 'up', country: 'Estados Unidos', technologies: ['Nginx', 'Bootstrap'], connects_to: ['opinion.com.bo'] },
     ],
     uptime_history: make30Days([], []),
     outage_history: [],
@@ -1030,7 +1031,7 @@ const SAMPLE_SITES: SiteRecord[] = [
     technologies: ['Apache', 'Drupal', 'PHP'],
     external_domains: ['gob.bo', 'abi.bo', 'fonts.googleapis.com'],
     subdomains: [
-      { host: 'radio.erbol.com.bo', role: 'Señal en vivo', status: 'up', country: 'Estados Unidos', connects_to: ['erbol.com.bo'] },
+      { host: 'radio.erbol.com.bo', role: 'Señal en vivo', status: 'up', country: 'Estados Unidos', technologies: ['Apache', 'WordPress'], connects_to: ['erbol.com.bo'] },
     ],
     uptime_history: make30Days([3], []),
     outage_history: [
@@ -1085,6 +1086,7 @@ export function buildSampleObservatory(): ObservatoryPayload {
       if (dst !== s.domain) linkEdgesSet.add(`${s.domain}→${dst}`);
     }
     for (const sub of s.subdomains) {
+      for (const t of sub.technologies ?? []) techMap.set(t, (techMap.get(t) ?? 0) + 1);
       subNodeIds.add(sub.host);
       subEdgesSet.add(`${s.domain}→${sub.host}`);
       for (const dst of sub.connects_to ?? []) {
