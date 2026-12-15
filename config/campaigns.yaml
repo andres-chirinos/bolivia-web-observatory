@@ -1,6 +1,6 @@
-# Configuración de campañas y almacenamiento externo del Observatorio de la Web Boliviana.
-# Nota: `warehouse/`, `vault/` y `exports/` están excluidos de Git (.gitignore) y se
-# sincronizan hacia Kaggle (solo TLP:CLEAR), Google Drive/S3/R2 (vía rclone) o Hugging Face.
+# Configuración de campañas, política de archivado condicional y almacenamiento externo
+# del Observatorio de la Web Boliviana.
+# Nota: `warehouse/`, `vault/` y `exports/` están excluidos de Git (.gitignore).
 
 toolkit:
   bundle_path: "../crtsh_scanner"
@@ -12,6 +12,8 @@ paths:
   warehouse_dir: "warehouse"
   vault_dir: "vault"
   exports_dir: "exports"
+  state_file: "state/site_state.json"
+  dashboard_dir: "dashboard"
 
 execution:
   max_workers: 10
@@ -19,6 +21,20 @@ execution:
   warc_quota_mb: 25
   warc_browser_depth: 1
   warc_browser_max_pages: 10
+
+# Política configurable para archivado automático cuando hay cambios o falta captura en Archive
+archiving_policy:
+  # Modos: "on_change_or_missing" | "missing_only" | "always" | "disabled"
+  mode: "on_change_or_missing"
+  archive_on_first_seen: true       # Archivar si wb_total_snapshots == 0 (nunca guardado en Wayback)
+  archive_on_content_change: true   # Archivar si cambia el fingerprint estructural del sitio
+  archive_on_tech_change: true      # Archivar si cambia el stack tecnológico detectado
+  min_days_between_saves: 7         # Cooldown mínimo (días) entre archivados del mismo dominio
+  max_saves_per_run: 50             # Tope de envíos por corrida de GitHub Actions (respeta rate-limits)
+  save_to_wayback: true             # Enviar a Wayback Machine Save Page Now
+  save_local_warc: true             # Generar también .warc.gz en vault/ (para sincronizar vía rclone)
+  warc_engine: "wget"               # "wget" (liviano) o "browser" (Playwright SPA)
+  warc_depth: 1
 
 publishing:
   # Solo se exportan tablas TLP:CLEAR (nunca `whois_private/` ni campos PII).

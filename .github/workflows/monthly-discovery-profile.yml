@@ -1,0 +1,104 @@
+name: Monthly .bo Discovery, Tech Profile & External Publish
+
+on:
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  monthly-discovery:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout observatory
+        uses: actions/checkout@v4
+
+      - name: Checkout producer ODKN bundle (crtsh_scanner)
+        uses: actions/checkout@v4
+        with:
+          repository: andres-chirinos/crtsh_scanner
+          path: ../crtsh_scanner
+
+      - name: Install system network tools, wget, and rclone
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq traceroute dnsutils iputils-ping curl wget rclone
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install toolkit, ODKN SDK, and observatory
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-input -e ../crtsh_scanner
+          pip install --no-input "git+https://github.com/andres-chirinos/odkn.git#subdirectory=usecases/odkn/python"
+          pip install --no-input -e ".[publish]"
+
+      - name: Restore site state
+        uses: actions/cache@v4
+        with:
+          path: state/site_state.json
+          key: observatory-site-state-monthly-${{ github.run_id }}
+          restore-keys: |
+            observatory-site-state-
+
+      - name: Expand .bo domain list (NIC.BO + crt.sh PostgreSQL)
+        run: |
+          observatory-cli discover \
+            --seeds seeds/gob_bo.txt seeds/edu_bo.txt seeds/medios_bo.txt seeds/discovered_bo.txt \
+            --keywords seeds/keywords_nic_bo.txt \
+            --crtsh-source db \
+            --export-bo-seeds seeds/discovered_bo.txt
+
+      - name: Refresh expired NIC.BO WHOIS records (fecha_corte <= today; split TLP)
+        run: |
+          observatory-cli whois-refresh \
+            --seeds seeds/gob_bo.txt seeds/edu_bo.txt seeds/medios_bo.txt seeds/discovered_bo.txt
+
+      - name: Profile technologies, security headers, link graph, DNS hygiene & Wayback CDX
+        run: |
+          observatory-cli profile \
+            --seeds seeds/gob_bo.txt seeds/edu_bo.txt seeds/medios_bo.txt seeds/discovered_bo.txt
+
+      - name: Export TLP:CLEAR public Parquet snapshot & indicators
+        run: |
+          observatory-cli export-public
+
+      - name: Optional publish TLP:CLEAR snapshot to Kaggle Datasets
+        if: ${{ secrets.KAGGLE_KEY != '' }}
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          observatory-cli sync --target kaggle --source public --message "Monthly .bo discovery & tech snapshot $(date -u +%Y-%m)"
+
+      - name: Optional publish TLP:CLEAR snapshot to Hugging Face Datasets
+        if: ${{ secrets.HF_TOKEN != '' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          observatory-cli sync --target hf --source public --message "Monthly .bo snapshot $(date -u +%Y-%m)"
+
+      - name: Optional sync full warehouse (including private WHOIS) to private rclone remote
+        if: ${{ secrets.RCLONE_CONFIG_DATA != '' }}
+        env:
+          RCLONE_CONFIG_DATA: ${{ secrets.RCLONE_CONFIG_DATA }}
+        run: |
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONFIG_DATA" > ~/.config/rclone/rclone.conf
+          observatory-cli sync --target rclone --source public
+          observatory-cli sync --target rclone --source warehouse --include-private
+
+      - name: Commit newly discovered public .bo domains to seeds/discovered_bo.txt
+        run: |
+          if ! git diff --quiet seeds/discovered_bo.txt; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add seeds/discovered_bo.txt
+            git commit -m "chore(seeds): update monthly discovered .bo domains ($(date -u +%Y-%m))"
+            git push
+          fi

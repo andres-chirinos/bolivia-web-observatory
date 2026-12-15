@@ -8,11 +8,13 @@ import json
 from pathlib import Path
 
 from observatory.campaigns.archive import run_archive
+from observatory.campaigns.archive_changed import run_monitor_and_conditional_archive
 from observatory.campaigns.discover import run_discovery
 from observatory.campaigns.monitor import run_monitor
 from observatory.campaigns.web_profile import run_web_profile
 from observatory.campaigns.whois_refresh import run_whois_refresh
 from observatory.config import load_config, load_seed_lines
+from observatory.dashboard.builder import build_dashboard
 from observatory.exporters.public_bundle import (
     export_public_snapshot,
     publish_to_huggingface,
@@ -49,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_disc.add_argument("--seeds", nargs="+", required=True, help="Archivo(s) de dominios semilla")
     p_disc.add_argument("--keywords", nargs="+", default=None, help="Archivo(s) de palabras clave NIC.BO")
     p_disc.add_argument("--crtsh-source", choices=("db", "web"), default=None)
+    p_disc.add_argument("--export-bo-seeds", default=None, help="Actualiza archivo .txt de dominios .bo descubiertos")
 
     # whois-refresh
     p_whois = sub.add_parser("whois-refresh", help="Refresca WHOIS .bo vencidos (fecha_corte <= hoy) con split TLP")
@@ -61,11 +64,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_mon.add_argument("--seeds", nargs="+", default=None)
     p_mon.add_argument("--workers", type=int, default=None)
 
+    # monitor-and-archive (change-aware monitoring + conditional Wayback/WARC)
+    p_ma = sub.add_parser(
+        "monitor-and-archive",
+        help="Monitorea sitios, detecta caídas/cambios y archiva en Wayback/WARC según archiving_policy",
+    )
+    p_ma.add_argument("--domain", nargs="+", default=None)
+    p_ma.add_argument("--seeds", nargs="+", default=None)
+    p_ma.add_argument("--workers", type=int, default=None)
+    p_ma.add_argument("--state-file", default=None)
+
     # profile
     p_prof = sub.add_parser("profile", help="Perfila stack (tech-detect), metadatos/grafo, dns-sec y wayback-cdx")
     p_prof.add_argument("--domain", nargs="+", default=None)
     p_prof.add_argument("--seeds", nargs="+", default=None)
     p_prof.add_argument("--workers", type=int, default=None)
+    p_prof.add_argument("--state-file", default=None)
 
     # archive
     p_arch = sub.add_parser("archive", help="Archiva sitios en WARC (wget o browser) + bóveda SHA-256 + opcional Wayback Save")
@@ -73,12 +87,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_arch.add_argument("--seeds", nargs="+", default=None)
     p_arch.add_argument("--engine", choices=("wget", "browser"), default="wget")
     p_arch.add_argument("--depth", type=int, default=1)
-    p_arch.add_argument("--snapshot", action="store_true", help="Capturar también PNG + terceros vía web-snapshot")
-    p_arch.add_argument("--wayback-save", action="store_true", help="Enviar también URLs a Wayback Save Page Now")
+    p_arch.add_argument("--snapshot", action="store_true")
+    p_arch.add_argument("--wayback-save", action="store_true")
+
+    # build-dashboard
+    p_dash = sub.add_parser("build-dashboard", help="Genera dashboard estático HTML/CSS/JS + data.json para GitHub Pages")
+    p_dash.add_argument("--state-file", default=None)
+    p_dash.add_argument("--out-dir", default=None)
 
     # indicators
     p_ind = sub.add_parser("indicators", help="Calcula indicadores agregados DuckDB (TLP:CLEAR)")
-    p_ind.add_argument("--out", default=None, help="Ruta JSON de salida (default: exports/indicators.json)")
+    p_ind.add_argument("--out", default=None)
 
     # export-public
     p_exp = sub.add_parser("export-public", help="Exporta tablas TLP:CLEAR + dataset-metadata.json para Kaggle/HF")
@@ -88,11 +107,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync = sub.add_parser("sync", help="Publica o sincroniza hacia Kaggle, Google Drive/R2/S3 (rclone) o Hugging Face")
     p_sync.add_argument("--target", choices=("kaggle", "rclone", "hf"), required=True)
     p_sync.add_argument("--source", choices=("public", "warehouse", "vault"), default="public")
-    p_sync.add_argument("--remote", default=None, help="Remoto rclone (ej. gdrive:bolivia-web-observatory/vault)")
-    p_sync.add_argument("--include-private", action="store_true", help="Permitir sync de whois_private (solo rclone privado)")
-    p_sync.add_argument("--create", action="store_true", help="Crear dataset nuevo en Kaggle (primera publicación)")
+    p_sync.add_argument("--remote", default=None)
+    p_sync.add_argument("--include-private", action="store_true")
+    p_sync.add_argument("--create", action="store_true")
     p_sync.add_argument("--message", default="Update Bolivia Web Observatory snapshot")
-    p_sync.add_argument("--dry-run", action="store_true", help="Muestra la acción sin ejecutar subida remota")
+    p_sync.add_argument("--dry-run", action="store_true")
 
     return parser
 
@@ -117,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
             seed_domains=seed_domains,
             nic_keywords=nic_kw,
             crtsh_source=args.crtsh_source or cfg.crtsh_source,
+            export_bo_seed_file=args.export_bo_seeds,
         )
         print(json.dumps(res, indent=2))
         return 0
@@ -133,9 +153,31 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, indent=2))
         return 0
 
+    if args.command == "monitor-and-archive":
+        domains = _resolve_domains(args, warehouse)
+        sf = Path(args.state_file) if args.state_file else cfg.state_file
+        res = run_monitor_and_conditional_archive(
+            runner,
+            warehouse,
+            vault,
+            domains=domains,
+            state_file=sf,
+            policy=cfg.archiving_policy,
+            max_workers=args.workers or cfg.max_workers,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
     if args.command == "profile":
         domains = _resolve_domains(args, warehouse)
-        res = run_web_profile(runner, warehouse, domains=domains, max_workers=args.workers or cfg.max_workers)
+        sf = Path(args.state_file) if args.state_file else cfg.state_file
+        res = run_web_profile(
+            runner,
+            warehouse,
+            domains=domains,
+            max_workers=args.workers or cfg.max_workers,
+            state_file=sf,
+        )
         print(json.dumps(res, indent=2))
         return 0
 
@@ -152,6 +194,13 @@ def main(argv: list[str] | None = None) -> int:
             submit_wayback=args.wayback_save,
         )
         print(json.dumps(res, indent=2))
+        return 0
+
+    if args.command == "build-dashboard":
+        sf = Path(args.state_file) if args.state_file else cfg.state_file
+        out_dir = Path(args.out_dir) if args.out_dir else cfg.dashboard_dir
+        payload = build_dashboard(sf, out_dir, warehouse=warehouse)
+        print(json.dumps({"dashboard_dir": str(out_dir), "summary": payload["summary"]}, indent=2))
         return 0
 
     if args.command == "indicators":

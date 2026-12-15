@@ -1,0 +1,183 @@
+"""Tests for change detection, conditional archiving policy, dashboard generation, and ODKN self-validation."""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+from observatory.campaigns.archive_changed import run_monitor_and_conditional_archive
+from observatory.campaigns.discover import run_discovery
+from observatory.change_detector import (
+    ArchivingPolicy,
+    compute_content_fingerprint,
+    compute_tech_fingerprint,
+    decide_archive_action,
+    load_site_state,
+    save_site_state,
+    update_domain_state,
+)
+from observatory.dashboard.builder import build_dashboard
+from observatory.storage import ContentVault, Warehouse
+
+OBS_ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_archiving_policy_decisions_cover_missing_change_cooldown_and_down():
+    now = datetime.datetime(2026, 12, 15, 18, 0, 0, tzinfo=datetime.timezone.utc)
+    policy = ArchivingPolicy(
+        mode="on_change_or_missing",
+        archive_on_first_seen=True,
+        archive_on_content_change=True,
+        archive_on_tech_change=True,
+        min_days_between_saves=7,
+    )
+
+    # 1. Site down -> never waste Wayback/WARC quota
+    d_down = decide_archive_action("caido.gob.bo", None, {"is_active": False, "http_status": 503}, policy, now=now)
+    assert d_down.should_archive is False
+    assert d_down.reasons == ["site_down"]
+
+    # 2. Active & never archived in Wayback -> archive
+    d_new = decide_archive_action(
+        "nuevo.bo",
+        None,
+        {"is_active": True, "http_status": 200, "wb_total_snapshots": 0, "content_fingerprint": "fp1"},
+        policy,
+        now=now,
+    )
+    assert d_new.should_archive is True
+    assert "never_in_wayback" in d_new.reasons
+
+    # 3. Unchanged content & already archived -> skip
+    prev = {
+        "content_fingerprint": "fp1",
+        "tech_fingerprint": "tf1",
+        "wb_total_snapshots": 5,
+        "last_archived_at": "2026-11-01T00:00:00+00:00",
+    }
+    d_same = decide_archive_action(
+        "estable.bo",
+        prev,
+        {"is_active": True, "http_status": 200, "wb_total_snapshots": 5, "content_fingerprint": "fp1", "tech_fingerprint": "tf1"},
+        policy,
+        now=now,
+    )
+    assert d_same.should_archive is False
+    assert d_same.reasons == ["unchanged"]
+
+    # 4. Content & tech changed after cooldown -> archive
+    d_changed = decide_archive_action(
+        "cambio.bo",
+        prev,
+        {"is_active": True, "http_status": 200, "wb_total_snapshots": 5, "content_fingerprint": "fp2", "tech_fingerprint": "tf2"},
+        policy,
+        now=now,
+    )
+    assert d_changed.should_archive is True
+    assert set(d_changed.reasons) == {"content_changed", "tech_changed"}
+
+    # 5. Content changed inside cooldown window -> skip
+    prev_recent = {**prev, "last_archived_at": "2026-12-12T00:00:00+00:00"}
+    d_cool = decide_archive_action(
+        "cooldown.bo",
+        prev_recent,
+        {"is_active": True, "http_status": 200, "wb_total_snapshots": 5, "content_fingerprint": "fp2"},
+        policy,
+        now=now,
+    )
+    assert d_cool.should_archive is False
+    assert d_cool.reasons == ["cooldown_active"]
+
+
+def test_monitor_and_conditional_archive_and_dashboard_build(tmp_path):
+    wh = Warehouse(tmp_path / "warehouse")
+    vault = ContentVault(tmp_path / "vault")
+    state_file = tmp_path / "state" / "site_state.json"
+
+    fake_warc = tmp_path / "umsa.warc.gz"
+    fake_warc.write_bytes(b"warc-bytes-v1")
+    warc_sha = hashlib.sha256(b"warc-bytes-v1").hexdigest()
+
+    class MultiHostRunner:
+        def run_csv(self, concept_id, params, *, resource_id=None, extra_flags_before_dd=None, extra_env=None, timeout=180):
+            target = params.get("target", "")
+            if "caido.gob.bo" in target:
+                return [{"ok": "False", "status": "503", "error": "timeout"}]
+            if concept_id == "datasets/dnslookup":
+                return [{"ok": "True", "raw_output": "200.87.10.10"}]
+            if concept_id == "datasets/ipguide":
+                return [{"ok": "True", "ipg_location_country": "Bolivia", "ipg_network_autonomous_system_organization": "ENTEL"}]
+            if concept_id == "datasets/ping":
+                return [{"ok": "True", "ping_avg": "12.0"}]
+            if concept_id == "datasets/site-meta":
+                return [{"ok": "True", "meta_http_status": "200", "meta_title": "UMSA Oficial", "meta_server": "nginx", "meta_final_url": "https://umsa.bo/"}]
+            if concept_id == "datasets/tls-audit":
+                return [{"ok": "True", "tls_cert_valid": "True", "tls_version": "TLSv1.3", "tls_issuer": "Let's Encrypt", "tls_not_after": "2027-03-01T00:00:00+00:00"}]
+            if concept_id == "datasets/warc-crawl":
+                return [{"ok": "True", "warc_path": str(fake_warc), "warc_sha256": warc_sha, "warc_pages_captured": "3"}]
+            if concept_id == "datasets/wayback-save":
+                return [{"ok": "True", "status": "200", "wb_job_id": "job-1", "wb_archived_url": "https://web.archive.org/web/20261215/https://umsa.bo/"}]
+            return []
+
+    policy = ArchivingPolicy(mode="on_change_or_missing", min_days_between_saves=7, save_to_wayback=True, save_local_warc=True)
+    res = run_monitor_and_conditional_archive(
+        MultiHostRunner(),
+        wh,
+        vault,
+        domains=["umsa.bo", "caido.gob.bo"],
+        state_file=state_file,
+        policy=policy,
+    )
+    assert res["up_count"] == 1
+    assert res["down_count"] == 1
+    assert res["archived_this_run"] == 1
+    assert res["archived_domains"][0]["domain"] == "umsa.bo"
+
+    # Build static GitHub Pages dashboard and verify outputs & zero PII
+    dash_dir = tmp_path / "dashboard"
+    payload = build_dashboard(state_file, dash_dir, warehouse=wh)
+    assert payload["summary"]["total_sites"] == 2
+    assert payload["summary"]["up_sites"] == 1
+    assert payload["summary"]["down_sites"] == 1
+    assert payload["down_sites"][0]["domain"] == "caido.gob.bo"
+    assert (dash_dir / "index.html").is_file()
+    assert (dash_dir / "styles.css").is_file()
+    assert (dash_dir / "app.js").is_file()
+    assert (dash_dir / "data.json").is_file()
+    assert (dash_dir / ".nojekyll").is_file()
+    assert "innerHTML" not in (dash_dir / "app.js").read_text(encoding="utf-8")
+
+
+def test_monthly_discovery_updates_discovered_bo_seed_file(tmp_path):
+    wh = Warehouse(tmp_path / "warehouse")
+    seed_out = tmp_path / "seeds" / "discovered_bo.txt"
+    seed_out.parent.mkdir(parents=True)
+    seed_out.write_text("# header\nexistente.bo\n", encoding="utf-8")
+
+    class StubRunner:
+        def run_csv(self, concept_id, params, *, resource_id=None, **kw):
+            if concept_id == "datasets/crtsh":
+                return [
+                    {"ok": "True", "crt_subdomain": "nuevo.umsa.bo"},
+                    {"ok": "True", "crt_subdomain": "externo.com"},
+                ]
+            return []
+
+    res = run_discovery(StubRunner(), wh, seed_domains=["umsa.bo"], crtsh_source="db", export_bo_seed_file=seed_out)
+    assert res["bo_domains_total"] == 2
+    lines = [l for l in seed_out.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")]
+    assert lines == ["existente.bo", "nuevo.umsa.bo", "umsa.bo"]
+
+
+def test_observatory_is_itself_a_valid_odkn_v04_bundle():
+    proc = subprocess.run(
+        ["odkn", "validate", str(OBS_ROOT), "--strict", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert json.loads(proc.stdout) == []

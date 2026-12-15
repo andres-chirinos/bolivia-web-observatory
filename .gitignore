@@ -14,10 +14,12 @@ dist/
 kaggle.json
 rclone.conf
 
-# Observatory data stores (NEVER commit to Git — sync to Kaggle / Google Drive / R2 / S3 / HF)
-warehouse/
-vault/
-exports/
+# Observatory data stores & generated artifacts (NEVER commit to Git — sync to Pages / Kaggle / Drive / R2 / S3 / HF)
+/warehouse/
+/vault/
+/exports/
+/state/
+/dashboard/
 *.parquet
 *.duckdb
 *.duckdb.wal

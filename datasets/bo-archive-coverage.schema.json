@@ -1,0 +1,15 @@
+{
+  "$schema": "https://specs.frictionlessdata.io/schemas/table-schema.json",
+  "fields": [
+    { "name": "archived_at", "type": "datetime", "constraints": { "required": true } },
+    { "name": "domain", "type": "string", "constraints": { "required": true } },
+    { "name": "engine", "type": "string", "constraints": { "enum": ["wget", "browser"] } },
+    { "name": "depth", "type": "integer" },
+    { "name": "warc_sha256", "type": "string", "constraints": { "required": true } },
+    { "name": "warc_bytes", "type": "integer" },
+    { "name": "vault_warc_rel", "type": "string" },
+    { "name": "vault_cdx_rel", "type": "string" },
+    { "name": "pages_captured", "type": "integer" },
+    { "name": "resources_captured", "type": "integer" }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://specs.frictionlessdata.io/schemas/table-schema.json",
+  "fields": [
+    { "name": "observed_at", "type": "datetime", "constraints": { "required": true } },
+    { "name": "source_domain", "type": "string", "constraints": { "required": true } },
+    { "name": "target_domain", "type": "string", "constraints": { "required": true } },
+    { "name": "target_is_bo", "type": "boolean", "constraints": { "required": true } }
+  ]
+}

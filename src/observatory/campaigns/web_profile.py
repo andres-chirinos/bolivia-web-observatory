@@ -81,7 +81,16 @@ def run_web_profile(
     *,
     domains: list[str],
     max_workers: int = 8,
+    state_file: Any = None,
 ) -> dict[str, int]:
+    from pathlib import Path
+    from observatory.change_detector import (
+        compute_tech_fingerprint,
+        load_site_state,
+        save_site_state,
+        update_domain_state,
+    )
+
     agg: dict[str, list[dict[str, Any]]] = {
         "tech_stack": [],
         "site_meta": [],
@@ -89,12 +98,15 @@ def run_web_profile(
         "dns_sec": [],
         "wayback_cdx": [],
     }
+    per_host: dict[str, dict[str, list[dict[str, Any]]]] = {}
 
     with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
-        futures = [pool.submit(_profile_single_host, runner, host) for host in domains]
+        futures = {pool.submit(_profile_single_host, runner, host): host for host in domains}
         for fut in as_completed(futures):
+            host = futures[fut]
             try:
                 part = fut.result()
+                per_host[host] = part
                 for k, rows in part.items():
                     agg[k].extend(rows)
             except Exception:
@@ -102,5 +114,32 @@ def run_web_profile(
 
     for table_name, rows in agg.items():
         warehouse.append_rows(table_name, rows)
+
+    if state_file is not None:
+        sf = Path(state_file)
+        state = load_site_state(sf)
+        for host, part in per_host.items():
+            obs: dict[str, Any] = {}
+            techs = sorted({r["tech_name"] for r in part["tech_stack"] if r.get("tech_name")})
+            if techs:
+                obs["technologies"] = techs
+                obs["tech_fingerprint"] = compute_tech_fingerprint(techs)
+            if part["dns_sec"]:
+                d = part["dns_sec"][0]
+                obs["dns_has_spf"] = str(d.get("dns_has_spf")) == "True"
+                obs["dns_has_dmarc"] = str(d.get("dns_has_dmarc")) == "True"
+                obs["dns_has_caa"] = str(d.get("dns_has_caa")) == "True"
+                obs["dns_has_dnssec"] = str(d.get("dns_has_dnssec")) == "True"
+            if part["wayback_cdx"]:
+                w = part["wayback_cdx"][0]
+                obs["wb_total_snapshots"] = int(w.get("wb_total_snapshots") or 0)
+                obs["wb_first_capture"] = w.get("wb_first_capture", "")
+                obs["wb_last_capture"] = w.get("wb_last_capture", "")
+                obs["wb_latest_archive_url"] = w.get("wb_latest_archive_url", "")
+            # Preserve existing UP/DOWN status when profiling
+            prev = state.get(host) or {}
+            obs["is_active"] = prev.get("status", "up") == "up"
+            state[host] = update_domain_state(prev, obs)
+        save_site_state(sf, state)
 
     return {k: len(v) for k, v in agg.items()}
