@@ -640,6 +640,84 @@ export async function initObservatory(dataUrl: string): Promise<void> {
 
   const siteMap = new Map<string, SiteRecord>(payload.sites.map((s) => [s.domain, s]));
 
+  // Register every subdomain as a first-class profile so it has its own ficha everywhere
+  for (const parent of payload.sites) {
+    for (const sub of parent.subdomains || []) {
+      if (siteMap.has(sub.host)) continue;
+      const country = sub.country || parent.country || 'Bolivia';
+      const isBo = sub.is_hosted_in_bolivia ?? country.toLowerCase().includes('bolivia');
+      const isDown = sub.status === 'down';
+      const defaultUptime: UptimeDay[] =
+        sub.uptime_history && sub.uptime_history.length > 0
+          ? sub.uptime_history
+          : (parent.uptime_history || []).map((d, idx, arr) =>
+              isDown && idx === arr.length - 1
+                ? { ...d, status: 'down', failures: d.checks || 4 }
+                : { ...d, status: 'up', failures: 0 }
+            );
+      const defaultOutages: OutageIncident[] =
+        sub.outage_history && sub.outage_history.length > 0
+          ? sub.outage_history
+          : isDown
+            ? [
+                {
+                  started_at: parent.down_since || payload.generated_at,
+                  ended_at: null,
+                  duration_minutes: null,
+                  http_status: sub.http_status || 503,
+                  reason: 'Servicio del subdominio sin respuesta',
+                },
+              ]
+            : [];
+
+      const subRecord: SiteRecord = {
+        domain: sub.host,
+        parent_domain: parent.domain,
+        sector: parent.sector,
+        status: sub.status === 'down' ? 'down' : 'up',
+        http_status: sub.http_status ?? (isDown ? 503 : 200),
+        ping_ms: sub.ping_ms ?? (isDown ? -1 : isBo ? Math.max(18, (parent.ping_ms > 0 ? parent.ping_ms : 32) + 4) : 118),
+        final_url: `https://${sub.host}/`,
+        title: sub.role || `Portal interno de ${parent.domain}`,
+        server: (sub.technologies || []).find((t) => t === 'Nginx' || t === 'Apache' || t === 'Cloudflare') || parent.server,
+        ip: sub.ip || parent.ip,
+        asn: sub.asn || parent.asn,
+        isp: sub.org || (isBo ? parent.org : 'Nube internacional'),
+        org: sub.org || (isBo ? parent.org : 'Cloudflare / Nube exterior'),
+        country,
+        is_hosted_in_bolivia: isBo,
+        traceroute_hops: [],
+        tls_cert_valid: sub.tls_cert_valid ?? (!isDown && parent.tls_cert_valid),
+        tls_version: sub.tls_version || parent.tls_version || 'TLS 1.3',
+        tls_cipher: parent.tls_cipher || 'AES-256',
+        tls_days_to_expiry: parent.tls_days_to_expiry,
+        ssl_expiry: sub.ssl_expiry || parent.ssl_expiry,
+        ssl_issuer: sub.ssl_issuer || parent.ssl_issuer,
+        technologies: sub.technologies || [],
+        external_domains: sub.connects_to || [parent.domain],
+        subdomains: [],
+        uptime_history: defaultUptime,
+        outage_history: defaultOutages,
+        dns_has_spf: parent.dns_has_spf,
+        dns_has_dmarc: parent.dns_has_dmarc,
+        dns_has_caa: parent.dns_has_caa,
+        dns_has_dnssec: parent.dns_has_dnssec,
+        wb_total_snapshots: sub.wb_total_snapshots ?? Math.max(12, Math.round((parent.wb_total_snapshots || 0) * 0.25)),
+        wb_latest_archive_url:
+          sub.wb_latest_archive_url || `https://web.archive.org/web/*/${sub.host}`,
+        consecutive_failures: isDown ? 3 : 0,
+        down_since: isDown ? parent.down_since || payload.generated_at : null,
+        last_up_at: parent.last_up_at,
+        last_checked_at: parent.last_checked_at,
+        last_changed_at: parent.last_changed_at,
+        change_count: 0,
+        last_archived_at: parent.last_archived_at,
+        last_archive_reasons: [],
+      };
+      siteMap.set(sub.host, subRecord);
+    }
+  }
+
   // Header status chip
   const statusChip = document.getElementById('global-status-chip');
   const statusText = document.getElementById('global-status-text');
@@ -658,7 +736,7 @@ export async function initObservatory(dataUrl: string): Promise<void> {
   const banner = document.getElementById('data-mode-banner');
   if (banner) banner.hidden = !payload.is_sample;
 
-  // Site Inspector Dialog (plain-Spanish, one-word sections)
+  // Site Inspector Dialog (plain-Spanish, one-word sections — works for domains AND subdomains)
   const dialog = document.getElementById('site-inspector') as HTMLDialogElement | null;
   const inspTitle = document.getElementById('inspector-domain');
   const inspSub = document.getElementById('inspector-subtitle');
@@ -670,10 +748,18 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     if (!s || !dialog || !inspTitle || !inspSub || !inspBody) return;
 
     inspTitle.textContent = s.domain;
-    inspSub.textContent = s.title || s.sector;
+    inspSub.textContent = s.parent_domain
+      ? `${s.title} · Subdominio de ${s.parent_domain}`
+      : s.title || s.sector;
     inspBody.replaceChildren();
 
     const actions = el('div', 'tag-list');
+    if (s.parent_domain && siteMap.has(s.parent_domain)) {
+      const parentBtn = el('button', 'btn', `← Parte de ${s.parent_domain}`);
+      parentBtn.type = 'button';
+      parentBtn.addEventListener('click', () => openInspector(s.parent_domain!));
+      actions.appendChild(parentBtn);
+    }
     actions.append(
       el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status === 'up' ? 'Activo' : 'Caído'),
       el('span', s.is_hosted_in_bolivia ? 'badge badge-ok' : 'badge badge-info', s.is_hosted_in_bolivia ? 'Alojado en Bolivia' : `Alojado en ${s.country || 'Exterior'}`),
@@ -719,47 +805,72 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       })
     );
 
-    // 2. SUBDOMINIOS
-    inspBody.appendChild(
-      renderSectionBox('Subdominios', 'Portales internos dentro de este dominio y hacia dónde se conectan.', (box) => {
-        const subs = s.subdomains || [];
-        if (!subs.length) {
-          box.appendChild(el('p', 'kv-label', 'No se detectaron subdominios adicionales aún.'));
-          return;
-        }
-        const tree = el('div', 'subdomain-tree');
-        for (const sub of subs) {
-          const br = el('div', 'sub-branch');
-          const top = el('div', 'sub-branch-top');
-          top.append(
-            el('span', 'sub-branch-host', sub.host),
-            el('span', sub.status === 'down' ? 'badge badge-danger' : 'badge badge-ok', sub.status === 'down' ? 'Caído' : 'Activo')
-          );
-          br.appendChild(top);
-          br.appendChild(el('div', 'sub-branch-meta', `${sub.role}${sub.country ? ` · ${sub.country}` : ''}`));
-          if (sub.technologies && sub.technologies.length) {
-            const techRow = el('div', 'tag-list');
-            for (const t of sub.technologies) techRow.appendChild(el('span', 'tag', t));
-            br.appendChild(techRow);
-          }
-          if (sub.connects_to && sub.connects_to.length) {
-            const conns = el('div', 'sub-connections');
-            conns.appendChild(el('span', '', 'Conecta con:'));
-            for (const c of sub.connects_to) {
-              const pill = el('button', 'sub-conn-pill', c);
-              pill.type = 'button';
-              pill.addEventListener('click', () => {
-                if (siteMap.has(c)) openInspector(c);
-              });
-              conns.appendChild(pill);
+    // 2. SUBDOMINIOS (or sibling subdomains when inspecting a subdomain)
+    if (s.parent_domain) {
+      const parentSite = siteMap.get(s.parent_domain);
+      const siblings = (parentSite?.subdomains || []).filter((x) => x.host !== s.domain);
+      if (siblings.length) {
+        inspBody.appendChild(
+          renderSectionBox('Relacionados', `Otros subdominios que comparten el dominio ${s.parent_domain}.`, (box) => {
+            const row = el('div', 'tag-list');
+            for (const sib of siblings) {
+              const p = el('button', 'sub-conn-pill', sib.host);
+              p.type = 'button';
+              p.addEventListener('click', () => openInspector(sib.host));
+              row.appendChild(p);
             }
-            br.appendChild(conns);
+            box.appendChild(row);
+          })
+        );
+      }
+    } else {
+      inspBody.appendChild(
+        renderSectionBox('Subdominios', 'Portales internos dentro de este dominio. Toca cualquiera para abrir su ficha propia.', (box) => {
+          const subs = s.subdomains || [];
+          if (!subs.length) {
+            box.appendChild(el('p', 'kv-label', 'No se detectaron subdominios adicionales aún.'));
+            return;
           }
-          tree.appendChild(br);
-        }
-        box.appendChild(tree);
-      })
-    );
+          const tree = el('div', 'subdomain-tree');
+          for (const sub of subs) {
+            const br = el('div', 'sub-branch');
+            const top = el('div', 'sub-branch-top');
+            const hostBtn = el('button', 'sub-conn-pill', sub.host);
+            hostBtn.type = 'button';
+            hostBtn.addEventListener('click', () => openInspector(sub.host));
+            const rightGrp = el('div', 'tag-list');
+            rightGrp.appendChild(el('span', sub.status === 'down' ? 'badge badge-danger' : 'badge badge-ok', sub.status === 'down' ? 'Caído' : 'Activo'));
+            const openSubBtn = el('button', 'btn', 'Ficha →');
+            openSubBtn.type = 'button';
+            openSubBtn.addEventListener('click', () => openInspector(sub.host));
+            rightGrp.appendChild(openSubBtn);
+            top.append(hostBtn, rightGrp);
+            br.appendChild(top);
+            br.appendChild(el('div', 'sub-branch-meta', `${sub.role}${sub.country ? ` · ${sub.country}` : ''}`));
+            if (sub.technologies && sub.technologies.length) {
+              const techRow = el('div', 'tag-list');
+              for (const t of sub.technologies) techRow.appendChild(el('span', 'tag', t));
+              br.appendChild(techRow);
+            }
+            if (sub.connects_to && sub.connects_to.length) {
+              const conns = el('div', 'sub-connections');
+              conns.appendChild(el('span', '', 'Conecta con:'));
+              for (const c of sub.connects_to) {
+                const pill = el('button', 'sub-conn-pill', c);
+                pill.type = 'button';
+                pill.addEventListener('click', () => {
+                  if (siteMap.has(c)) openInspector(c);
+                });
+                conns.appendChild(pill);
+              }
+              br.appendChild(conns);
+            }
+            tree.appendChild(br);
+          }
+          box.appendChild(tree);
+        })
+      );
+    }
 
     // 3. RECORRIDO (Where it lives & how traffic travels)
     inspBody.appendChild(
@@ -1164,11 +1275,24 @@ export async function initObservatory(dataUrl: string): Promise<void> {
         const tree = el('div', 'subdomain-tree');
         for (const sub of s.subdomains) {
           const br = el('div', 'sub-branch');
+          br.style.cursor = 'pointer';
+          br.addEventListener('click', (e) => {
+            if ((e.target as HTMLElement).closest('button, a')) return;
+            openInspector(sub.host);
+          });
           const top = el('div', 'sub-branch-top');
-          top.append(
-            el('span', 'sub-branch-host', sub.host),
+          const hostBtn = el('button', 'sub-conn-pill', sub.host);
+          hostBtn.type = 'button';
+          hostBtn.addEventListener('click', () => openInspector(sub.host));
+          const rightGrp = el('div', 'tag-list');
+          rightGrp.appendChild(
             el('span', sub.status === 'down' ? 'badge badge-danger' : 'badge badge-ok', sub.status === 'down' ? 'Caído' : 'Activo')
           );
+          const subFichaBtn = el('button', 'btn', 'Ficha');
+          subFichaBtn.type = 'button';
+          subFichaBtn.addEventListener('click', () => openInspector(sub.host));
+          rightGrp.appendChild(subFichaBtn);
+          top.append(hostBtn, rightGrp);
           br.appendChild(top);
           br.appendChild(el('div', 'sub-branch-meta', `${sub.role}${sub.country ? ` · ${sub.country}` : ''}`));
 
@@ -1262,6 +1386,11 @@ export async function initObservatory(dataUrl: string): Promise<void> {
         const tb = el('tbody');
         for (const r of rows) {
           const tr = el('tr');
+          tr.dataset.clickable = 'true';
+          tr.addEventListener('click', (e) => {
+            if ((e.target as HTMLElement).closest('button, a')) return;
+            openInspector(r.host);
+          });
           const th = el('th');
           th.scope = 'row';
           th.appendChild(el('div', 'site-cell-domain mono', r.host));
@@ -1270,9 +1399,9 @@ export async function initObservatory(dataUrl: string): Promise<void> {
           tdSt.appendChild(el('span', r.status === 'down' ? 'badge badge-danger' : 'badge badge-ok', r.status === 'down' ? 'Caído' : 'Activo'));
           const tdLoc = el('td', '', r.country);
           const tdBtn = el('td');
-          const b = el('button', 'btn', 'Abrir');
+          const b = el('button', 'btn', 'Ficha');
           b.type = 'button';
-          b.addEventListener('click', () => openInspector(r.parent));
+          b.addEventListener('click', () => openInspector(r.host));
           tdBtn.appendChild(b);
           tr.append(th, tdSt, tdLoc, tdBtn);
           tb.appendChild(tr);

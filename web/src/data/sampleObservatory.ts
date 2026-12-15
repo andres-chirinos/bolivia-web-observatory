@@ -10,11 +10,26 @@ export interface HopInfo {
 
 export interface SubdomainInfo {
   host: string;
+  parent_domain?: string;
   role: string;
   status: 'up' | 'down' | 'unknown';
+  http_status?: number;
+  ping_ms?: number;
+  ip?: string;
+  asn?: string;
+  org?: string;
   country?: string;
+  is_hosted_in_bolivia?: boolean;
+  tls_cert_valid?: boolean;
+  tls_version?: string;
+  ssl_issuer?: string;
+  ssl_expiry?: string;
   technologies?: string[];
   connects_to?: string[];
+  uptime_history?: UptimeDay[];
+  outage_history?: OutageIncident[];
+  wb_total_snapshots?: number;
+  wb_latest_archive_url?: string;
 }
 
 export interface UptimeDay {
@@ -34,6 +49,7 @@ export interface OutageIncident {
 
 export interface SiteRecord {
   domain: string;
+  parent_domain?: string;
   sector: string;
   status: 'up' | 'down' | 'unknown';
   http_status: number;

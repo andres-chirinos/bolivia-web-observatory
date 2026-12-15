@@ -194,35 +194,44 @@ def build_dashboard_payload(
     for s in sites:
         parent = s["domain"]
         existing_subs: dict[str, dict[str, Any]] = {}
+        def _hydrate_sub(h: str, base_sub: dict[str, Any]) -> dict[str, Any]:
+            sib = site_by_domain.get(h)
+            country = str(base_sub.get("country") or (sib["country"] if sib else s["country"]) or "")
+            return {
+                "host": h,
+                "parent_domain": parent,
+                "role": str(base_sub.get("role") or (sib["title"] if sib and sib.get("title") else "Subdominio")),
+                "status": str(base_sub.get("status") or (sib["status"] if sib else "unknown")),
+                "http_status": base_sub.get("http_status", sib["http_status"] if sib else 0),
+                "ping_ms": base_sub.get("ping_ms", sib["ping_ms"] if sib else -1),
+                "ip": str(base_sub.get("ip") or (sib["ip"] if sib else "")),
+                "asn": str(base_sub.get("asn") or (sib["asn"] if sib else s["asn"])),
+                "org": str(base_sub.get("org") or (sib["org"] if sib else s["org"])),
+                "country": country,
+                "is_hosted_in_bolivia": "bolivia" in country.lower(),
+                "tls_cert_valid": bool(base_sub.get("tls_cert_valid", sib["tls_cert_valid"] if sib else False)),
+                "tls_version": str(base_sub.get("tls_version") or (sib["tls_version"] if sib else "")),
+                "ssl_issuer": str(base_sub.get("ssl_issuer") or (sib["ssl_issuer"] if sib else "")),
+                "ssl_expiry": str(base_sub.get("ssl_expiry") or (sib["ssl_expiry"] if sib else "")),
+                "technologies": list(base_sub.get("technologies") or (sib["technologies"] if sib else [])),
+                "connects_to": list(base_sub.get("connects_to") or (sib["external_domains"] if sib else [parent])),
+                "uptime_history": list(base_sub.get("uptime_history") or (sib["uptime_history"] if sib else [])),
+                "outage_history": list(base_sub.get("outage_history") or (sib["outage_history"] if sib else [])),
+                "wb_total_snapshots": int(base_sub.get("wb_total_snapshots", sib["wb_total_snapshots"] if sib else 0) or 0),
+                "wb_latest_archive_url": str(base_sub.get("wb_latest_archive_url") or (sib["wb_latest_archive_url"] if sib else "")),
+            }
+
         for item in s["subdomains"]:
             if isinstance(item, dict) and item.get("host"):
                 h = str(item["host"]).strip().lower()
-                sub_entry = dict(item)
-                sib = site_by_domain.get(h)
-                sub_entry["technologies"] = list(sub_entry.get("technologies") or (sib["technologies"] if sib else []))
-                existing_subs[h] = sub_entry
+                existing_subs[h] = _hydrate_sub(h, item)
             elif isinstance(item, str) and item.strip():
                 h = item.strip().lower()
-                sib = site_by_domain.get(h)
-                existing_subs[h] = {
-                    "host": h,
-                    "role": "Subdominio",
-                    "status": sib["status"] if sib else "unknown",
-                    "technologies": list(sib["technologies"]) if sib else [],
-                    "connects_to": [parent],
-                }
+                existing_subs[h] = _hydrate_sub(h, {"host": h})
         suffix = f".{parent}"
         for cand in sorted(discovered_all):
             if cand != parent and cand.endswith(suffix) and cand not in existing_subs:
-                sib = site_by_domain.get(cand)
-                existing_subs[cand] = {
-                    "host": cand,
-                    "role": "Subdominio detectado",
-                    "status": sib["status"] if sib else "up",
-                    "country": sib["country"] if sib else s["country"],
-                    "technologies": list(sib["technologies"]) if sib else [],
-                    "connects_to": [parent],
-                }
+                existing_subs[cand] = _hydrate_sub(cand, {"host": cand, "role": "Subdominio detectado"})
         s["subdomains"] = list(existing_subs.values())[:25]
         for sub in s["subdomains"]:
             sh = str(sub.get("host") or "").strip().lower()

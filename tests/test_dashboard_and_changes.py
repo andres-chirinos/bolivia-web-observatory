@@ -206,7 +206,10 @@ def test_outage_history_lifecycle_and_subdomain_grouping(tmp_path):
     payload = build_dashboard_payload(sf, warehouse=wh, now=t1)
     umsa = next(s for s in payload["sites"] if s["domain"] == "umsa.bo")
     sia = next(sub for sub in umsa["subdomains"] if sub["host"] == "sia.umsa.bo")
+    assert sia["parent_domain"] == "umsa.bo"
+    assert sia["status"] == "up"
     assert "Moodle" in sia["technologies"]
+    assert len(sia["uptime_history"]) == 1
     assert any(
         e["source"] == "umsa.bo" and e["target"] == "sia.umsa.bo" and e["relation"] == "subdomain"
         for e in payload["web_graph"]["edges"]
