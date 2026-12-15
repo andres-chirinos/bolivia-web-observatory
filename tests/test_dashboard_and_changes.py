@@ -178,6 +178,39 @@ def test_monthly_discovery_updates_discovered_bo_seed_file(tmp_path):
     assert lines == ["existente.bo", "nuevo.umsa.bo", "umsa.bo"]
 
 
+def test_outage_history_lifecycle_and_subdomain_grouping(tmp_path):
+    from observatory.change_detector import save_site_state, update_domain_state
+    from observatory.dashboard.builder import build_dashboard_payload
+
+    t0 = datetime.datetime(2026, 12, 14, 10, 0, tzinfo=datetime.timezone.utc)
+    t1 = datetime.datetime(2026, 12, 14, 11, 30, tzinfo=datetime.timezone.utc)
+
+    st = update_domain_state(None, {"is_active": False, "http_status": 503}, now=t0)
+    assert st["status"] == "down"
+    assert len(st["outage_history"]) == 1
+    assert st["outage_history"][0]["ended_at"] is None
+    assert st["uptime_history"][-1]["status"] == "down"
+
+    st = update_domain_state(st, {"is_active": True, "http_status": 200}, now=t1)
+    assert st["status"] == "up"
+    assert st["outage_history"][0]["ended_at"] == t1.isoformat()
+    assert st["outage_history"][0]["duration_minutes"] == 90
+    assert st["uptime_history"][-1]["status"] == "degraded"
+
+    wh = Warehouse(tmp_path / "warehouse")
+    wh.append_rows("domains_catalog", [{"domain": "umsa.bo"}, {"domain": "sia.umsa.bo"}])
+    sf = tmp_path / "state" / "site_state.json"
+    save_site_state(sf, {"umsa.bo": st})
+
+    payload = build_dashboard_payload(sf, warehouse=wh, now=t1)
+    umsa = payload["sites"][0]
+    assert any(sub["host"] == "sia.umsa.bo" for sub in umsa["subdomains"])
+    assert any(
+        e["source"] == "umsa.bo" and e["target"] == "sia.umsa.bo" and e["relation"] == "subdomain"
+        for e in payload["web_graph"]["edges"]
+    )
+
+
 def test_observatory_is_itself_a_valid_odkn_v04_bundle():
     proc = subprocess.run(
         ["odkn", "validate", str(OBS_ROOT), "--strict", "--json"],

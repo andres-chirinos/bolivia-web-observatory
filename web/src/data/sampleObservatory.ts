@@ -8,6 +8,29 @@ export interface HopInfo {
   is_bolivia?: boolean;
 }
 
+export interface SubdomainInfo {
+  host: string;
+  role: string;
+  status: 'up' | 'down' | 'unknown';
+  country?: string;
+  connects_to?: string[];
+}
+
+export interface UptimeDay {
+  date: string;
+  status: 'up' | 'degraded' | 'down';
+  checks: number;
+  failures: number;
+}
+
+export interface OutageIncident {
+  started_at: string;
+  ended_at: string | null;
+  duration_minutes: number | null;
+  http_status: number;
+  reason: string;
+}
+
 export interface SiteRecord {
   domain: string;
   sector: string;
@@ -32,6 +55,9 @@ export interface SiteRecord {
   ssl_issuer: string;
   technologies: string[];
   external_domains: string[];
+  subdomains: SubdomainInfo[];
+  uptime_history: UptimeDay[];
+  outage_history: OutageIncident[];
   dns_has_spf: boolean;
   dns_has_dmarc: boolean;
   dns_has_caa: boolean;
@@ -52,6 +78,7 @@ export interface GraphNode {
   id: string;
   is_monitored: boolean;
   is_bo: boolean;
+  is_subdomain?: boolean;
   sector: string;
   status: string;
   in_degree: number;
@@ -62,6 +89,7 @@ export interface GraphEdge {
   source: string;
   target: string;
   internal_bo: boolean;
+  relation?: 'link' | 'subdomain';
 }
 
 export interface ObservatoryPayload {
@@ -97,10 +125,28 @@ export interface ObservatoryPayload {
   sites: SiteRecord[];
 }
 
+function make30Days(degradedDays: number[], downDays: number[]): UptimeDay[] {
+  const days: UptimeDay[] = [];
+  const base = new Date('2026-12-15T00:00:00Z');
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(base.getTime() - i * 86400000);
+    const iso = d.toISOString().slice(0, 10);
+    const idxFromEnd = i;
+    if (downDays.includes(idxFromEnd)) {
+      days.push({ date: iso, status: 'down', checks: 4, failures: 4 });
+    } else if (degradedDays.includes(idxFromEnd)) {
+      days.push({ date: iso, status: 'degraded', checks: 4, failures: 1 });
+    } else {
+      days.push({ date: iso, status: 'up', checks: 4, failures: 0 });
+    }
+  }
+  return days;
+}
+
 const SAMPLE_SITES: SiteRecord[] = [
   {
     domain: 'gob.bo',
-    sector: '.gob.bo (Estado)',
+    sector: 'Estado',
     status: 'up',
     http_status: 200,
     ping_ms: 28,
@@ -109,24 +155,32 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'nginx',
     ip: '200.105.172.14',
     asn: 'AS262155',
-    isp: 'ADSIB / AGETIC',
+    isp: 'AGETIC Bolivia',
     org: 'AGETIC Bolivia',
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'ixp-lpz.pit.bo', ip: '200.105.128.4', asn: 'AS262155', location: 'PIT Bolivia (La Paz)', rtt_ms: 14, is_bolivia: true },
-      { hop: 3, host: 'gw-dc.agetic.gob.bo', ip: '200.105.172.1', asn: 'AS262155', location: 'La Paz, BO', rtt_ms: 22, is_bolivia: true },
-      { hop: 4, host: 'www.gob.bo', ip: '200.105.172.14', asn: 'AS262155', location: 'Datacenter Estado (LPZ)', rtt_ms: 28, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'ixp-lpz.pit.bo', ip: '200.105.128.4', asn: 'PIT Bolivia', location: 'Punto de intercambio (La Paz)', rtt_ms: 14, is_bolivia: true },
+      { hop: 3, host: 'www.gob.bo', ip: '200.105.172.14', asn: 'AGETIC', location: 'Centro de datos estatal (La Paz)', rtt_ms: 28, is_bolivia: true },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 54,
     ssl_expiry: '2027-02-07',
     ssl_issuer: "Let's Encrypt",
     technologies: ['Nginx', 'React', 'Node.js'],
     external_domains: ['agetic.gob.bo', 'minsalud.gob.bo', 'aduana.gob.bo', 'impuestos.gob.bo', 'ine.gob.bo', 'fonts.googleapis.com'],
+    subdomains: [
+      { host: 'tramites.gob.bo', role: 'Trámites ciudadanos', status: 'up', country: 'Bolivia', connects_to: ['gob.bo', 'agetic.gob.bo', 'impuestos.gob.bo'] },
+      { host: 'ciudadania.gob.bo', role: 'Ciudadanía Digital', status: 'up', country: 'Bolivia', connects_to: ['gob.bo', 'agetic.gob.bo', 'minsalud.gob.bo'] },
+      { host: 'datos.gob.bo', role: 'Datos abiertos', status: 'up', country: 'Bolivia', connects_to: ['gob.bo', 'ine.gob.bo'] },
+    ],
+    uptime_history: make30Days([11], []),
+    outage_history: [
+      { started_at: '2026-12-04T06:15:00Z', ended_at: '2026-12-04T07:05:00Z', duration_minutes: 50, http_status: 503, reason: 'Mantenimiento programado del portal' },
+    ],
     dns_has_spf: true,
     dns_has_dmarc: true,
     dns_has_caa: true,
@@ -140,16 +194,16 @@ const SAMPLE_SITES: SiteRecord[] = [
     last_changed_at: '2026-12-14T08:00:00Z',
     change_count: 2,
     last_archived_at: '2026-12-14T08:04:00Z',
-    last_archive_reasons: ['content_changed'],
+    last_archive_reasons: ['Cambio de contenido'],
   },
   {
     domain: 'agetic.gob.bo',
-    sector: '.gob.bo (Estado)',
+    sector: 'Estado',
     status: 'up',
     http_status: 200,
     ping_ms: 24,
     final_url: 'https://www.agetic.gob.bo/',
-    title: 'AGETIC — Agencia de Gobierno Electrónico y TIC',
+    title: 'AGETIC — Gobierno Electrónico',
     server: 'nginx',
     ip: '200.105.172.22',
     asn: 'AS262155',
@@ -158,18 +212,24 @@ const SAMPLE_SITES: SiteRecord[] = [
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 5, is_bolivia: true },
-      { hop: 2, host: 'ixp-lpz.pit.bo', ip: '200.105.128.4', asn: 'AS262155', location: 'PIT Bolivia (La Paz)', rtt_ms: 13, is_bolivia: true },
-      { hop: 3, host: 'www.agetic.gob.bo', ip: '200.105.172.22', asn: 'AS262155', location: 'La Paz, BO', rtt_ms: 24, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 5, is_bolivia: true },
+      { hop: 2, host: 'ixp-lpz.pit.bo', ip: '200.105.128.4', asn: 'PIT Bolivia', location: 'Punto de intercambio (La Paz)', rtt_ms: 13, is_bolivia: true },
+      { hop: 3, host: 'www.agetic.gob.bo', ip: '200.105.172.22', asn: 'AGETIC', location: 'La Paz, Bolivia', rtt_ms: 24, is_bolivia: true },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 64,
     ssl_expiry: '2027-02-17',
     ssl_issuer: "Let's Encrypt",
     technologies: ['Nginx', 'React', 'Node.js'],
     external_domains: ['gob.bo', 'umsa.bo', 'fonts.googleapis.com'],
+    subdomains: [
+      { host: 'softwarelibre.agetic.gob.bo', role: 'Repositorio y comunidad', status: 'up', country: 'Bolivia', connects_to: ['agetic.gob.bo', 'gob.bo'] },
+      { host: 'test.agetic.gob.bo', role: 'Entorno de pruebas', status: 'up', country: 'Bolivia', connects_to: ['agetic.gob.bo'] },
+    ],
+    uptime_history: make30Days([], []),
+    outage_history: [],
     dns_has_spf: true,
     dns_has_dmarc: true,
     dns_has_caa: true,
@@ -183,11 +243,11 @@ const SAMPLE_SITES: SiteRecord[] = [
     last_changed_at: '2026-12-15T14:00:00Z',
     change_count: 3,
     last_archived_at: '2026-12-15T14:05:00Z',
-    last_archive_reasons: ['content_changed'],
+    last_archive_reasons: ['Cambio de contenido'],
   },
   {
     domain: 'umsa.bo',
-    sector: '.bo (General)',
+    sector: 'Educación',
     status: 'up',
     http_status: 200,
     ping_ms: 33,
@@ -196,23 +256,34 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'nginx',
     ip: '190.129.68.18',
     asn: 'AS6568',
-    isp: 'ENTEL S.A.',
-    org: 'ENTEL S.A. Bolivia',
+    isp: 'ENTEL Bolivia',
+    org: 'ENTEL Bolivia',
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'core-lpz.entel.bo', ip: '190.129.2.11', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 17, is_bolivia: true },
-      { hop: 3, host: 'www.umsa.bo', ip: '190.129.68.18', asn: 'AS6568', location: 'Campus UMSA (La Paz)', rtt_ms: 33, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'core-lpz.entel.bo', ip: '190.129.2.11', asn: 'ENTEL', location: 'Red troncal La Paz', rtt_ms: 17, is_bolivia: true },
+      { hop: 3, host: 'www.umsa.bo', ip: '190.129.68.18', asn: 'ENTEL', location: 'Campus UMSA (La Paz)', rtt_ms: 33, is_bolivia: true },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 48,
     ssl_expiry: '2027-02-01',
     ssl_issuer: "Let's Encrypt",
     technologies: ['Nginx', 'WordPress', 'PHP', 'Bootstrap'],
     external_domains: ['agetic.gob.bo', 'umss.edu.bo', 'fonts.googleapis.com', 'cdn.jsdelivr.net'],
+    subdomains: [
+      { host: 'sia.umsa.bo', role: 'Sistema académico', status: 'up', country: 'Bolivia', connects_to: ['umsa.bo'] },
+      { host: 'biblioteca.umsa.bo', role: 'Biblioteca y tesis', status: 'up', country: 'Bolivia', connects_to: ['umsa.bo', 'umss.edu.bo'] },
+      { host: 'correo.umsa.bo', role: 'Correo institucional', status: 'up', country: 'Estados Unidos', connects_to: ['umsa.bo'] },
+      { host: 'fcpn.umsa.bo', role: 'Facultad de Ciencias Puras', status: 'down', country: 'Bolivia', connects_to: ['umsa.bo', 'sia.umsa.bo'] },
+    ],
+    uptime_history: make30Days([19, 7], []),
+    outage_history: [
+      { started_at: '2026-12-08T15:20:00Z', ended_at: '2026-12-08T16:40:00Z', duration_minutes: 80, http_status: 503, reason: 'Alta demanda en inscripciones' },
+      { started_at: '2026-11-26T04:10:00Z', ended_at: '2026-11-26T05:00:00Z', duration_minutes: 50, http_status: 0, reason: 'Sin respuesta de red' },
+    ],
     dns_has_spf: true,
     dns_has_dmarc: false,
     dns_has_caa: false,
@@ -226,11 +297,11 @@ const SAMPLE_SITES: SiteRecord[] = [
     last_changed_at: '2026-12-15T02:00:00Z',
     change_count: 1,
     last_archived_at: '2026-12-15T02:03:00Z',
-    last_archive_reasons: ['tech_changed'],
+    last_archive_reasons: ['Cambio de herramientas'],
   },
   {
     domain: 'minsalud.gob.bo',
-    sector: '.gob.bo (Estado)',
+    sector: 'Estado',
     status: 'down',
     http_status: 503,
     ping_ms: 41,
@@ -244,18 +315,28 @@ const SAMPLE_SITES: SiteRecord[] = [
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 7, is_bolivia: true },
-      { hop: 2, host: 'ixp-lpz.pit.bo', ip: '200.105.128.4', asn: 'AS262155', location: 'PIT Bolivia (La Paz)', rtt_ms: 18, is_bolivia: true },
-      { hop: 3, host: 'www.minsalud.gob.bo', ip: '200.105.174.51', asn: 'AS262155', location: 'La Paz, BO (HTTP 503)', rtt_ms: 41, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 7, is_bolivia: true },
+      { hop: 2, host: 'ixp-lpz.pit.bo', ip: '200.105.128.4', asn: 'PIT Bolivia', location: 'Punto de intercambio (La Paz)', rtt_ms: 18, is_bolivia: true },
+      { hop: 3, host: 'www.minsalud.gob.bo', ip: '200.105.174.51', asn: 'AGETIC', location: 'La Paz (servidor saturado)', rtt_ms: 41, is_bolivia: true },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.2',
-    tls_cipher: 'ECDHE-RSA-AES128-GCM-SHA256',
+    tls_version: 'TLS 1.2',
+    tls_cipher: 'AES-128',
     tls_days_to_expiry: 19,
     ssl_expiry: '2027-01-03',
-    ssl_issuer: 'DigiCert Inc',
+    ssl_issuer: 'DigiCert',
     technologies: ['Apache', 'Drupal', 'PHP'],
     external_domains: ['gob.bo', 'agetic.gob.bo'],
+    subdomains: [
+      { host: 'sus.minsalud.gob.bo', role: 'Sistema Único de Salud', status: 'up', country: 'Bolivia', connects_to: ['minsalud.gob.bo', 'gob.bo'] },
+      { host: 'snis.minsalud.gob.bo', role: 'Estadísticas de salud', status: 'down', country: 'Bolivia', connects_to: ['minsalud.gob.bo', 'ine.gob.bo'] },
+    ],
+    uptime_history: make30Days([14, 9, 2], [1, 0]),
+    outage_history: [
+      { started_at: '2026-12-14T20:00:00Z', ended_at: null, duration_minutes: null, http_status: 503, reason: 'Servidor sobrecargado o en mantenimiento' },
+      { started_at: '2026-12-06T11:00:00Z', ended_at: '2026-12-06T14:30:00Z', duration_minutes: 210, http_status: 503, reason: 'Servidor sobrecargado o en mantenimiento' },
+      { started_at: '2026-12-01T09:10:00Z', ended_at: '2026-12-01T10:25:00Z', duration_minutes: 75, http_status: 500, reason: 'Error interno del servidor' },
+    ],
     dns_has_spf: true,
     dns_has_dmarc: false,
     dns_has_caa: false,
@@ -273,7 +354,7 @@ const SAMPLE_SITES: SiteRecord[] = [
   },
   {
     domain: 'uatf.edu.bo',
-    sector: '.edu.bo (Educación)',
+    sector: 'Educación',
     status: 'down',
     http_status: 0,
     ping_ms: -1,
@@ -282,14 +363,14 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'Apache',
     ip: '181.188.154.12',
     asn: 'AS27882',
-    isp: 'AXS Bolivia S.A.',
-    org: 'AXS Bolivia S.A.',
+    isp: 'AXS Bolivia',
+    org: 'AXS Bolivia',
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'border-pts.axs.bo', ip: '181.188.128.9', asn: 'AS27882', location: 'Potosí, BO', rtt_ms: 48, is_bolivia: true },
-      { hop: 3, host: '* * * (Sin respuesta)', ip: '181.188.154.12', asn: 'AS27882', location: 'Timeout en origen', rtt_ms: 0, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'border-pts.axs.bo', ip: '181.188.128.9', asn: 'AXS', location: 'Potosí, Bolivia', rtt_ms: 48, is_bolivia: true },
+      { hop: 3, host: 'Sin respuesta', ip: '181.188.154.12', asn: 'AXS', location: 'Destino apagado o bloqueado', rtt_ms: 0, is_bolivia: true },
     ],
     tls_cert_valid: false,
     tls_version: '',
@@ -299,6 +380,15 @@ const SAMPLE_SITES: SiteRecord[] = [
     ssl_issuer: '',
     technologies: ['Apache', 'PHP'],
     external_domains: ['umsa.bo'],
+    subdomains: [
+      { host: 'admision.uatf.edu.bo', role: 'Inscripciones', status: 'down', country: 'Bolivia', connects_to: ['uatf.edu.bo'] },
+      { host: 'moodle.uatf.edu.bo', role: 'Aula virtual', status: 'up', country: 'Bolivia', connects_to: ['uatf.edu.bo'] },
+    ],
+    uptime_history: make30Days([22, 16, 10], [2, 1, 0]),
+    outage_history: [
+      { started_at: '2026-12-13T18:00:00Z', ended_at: null, duration_minutes: null, http_status: 0, reason: 'Sin respuesta de red' },
+      { started_at: '2026-12-05T13:00:00Z', ended_at: '2026-12-05T17:45:00Z', duration_minutes: 285, http_status: 0, reason: 'Corte de enlace en campus' },
+    ],
     dns_has_spf: false,
     dns_has_dmarc: false,
     dns_has_caa: false,
@@ -306,8 +396,8 @@ const SAMPLE_SITES: SiteRecord[] = [
     wb_total_snapshots: 127,
     wb_latest_archive_url: 'https://web.archive.org/web/20261128/https://uatf.edu.bo/',
     consecutive_failures: 7,
-    down_since: '2026-12-14T02:00:00Z',
-    last_up_at: '2026-12-13T20:00:00Z',
+    down_since: '2026-12-13T18:00:00Z',
+    last_up_at: '2026-12-13T12:00:00Z',
     last_checked_at: '2026-12-15T19:55:00Z',
     last_changed_at: null,
     change_count: 0,
@@ -316,7 +406,7 @@ const SAMPLE_SITES: SiteRecord[] = [
   },
   {
     domain: 'abi.bo',
-    sector: '.bo (General)',
+    sector: 'Medios',
     status: 'down',
     http_status: 502,
     ping_ms: 146,
@@ -325,24 +415,32 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'nginx',
     ip: '104.21.48.92',
     asn: 'AS13335',
-    isp: 'Cloudflare, Inc.',
-    org: 'Cloudflare, Inc.',
-    country: 'United States',
+    isp: 'Cloudflare',
+    org: 'Cloudflare',
+    country: 'Estados Unidos',
     is_hosted_in_bolivia: false,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'intl-gw.entel.bo', ip: '190.129.0.14', asn: 'AS6568', location: 'Salida Internacional BO', rtt_ms: 26, is_bolivia: true },
-      { hop: 3, host: 'ae12.mia-edge.net', ip: '172.68.12.1', asn: 'AS13335', location: 'Miami, US (Cloudflare Edge)', rtt_ms: 138, is_bolivia: false },
-      { hop: 4, host: 'abi.bo (502 Bad Gateway)', ip: '104.21.48.92', asn: 'AS13335', location: 'Cloudflare → Origen caído', rtt_ms: 146, is_bolivia: false },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'intl-gw.entel.bo', ip: '190.129.0.14', asn: 'ENTEL', location: 'Salida internacional', rtt_ms: 26, is_bolivia: true },
+      { hop: 3, host: 'mia-edge.cloudflare.com', ip: '172.68.12.1', asn: 'Cloudflare', location: 'Miami, Estados Unidos', rtt_ms: 138, is_bolivia: false },
+      { hop: 4, host: 'abi.bo', ip: '104.21.48.92', asn: 'Cloudflare', location: 'Origen sin respuesta', rtt_ms: 146, is_bolivia: false },
     ],
     tls_cert_valid: false,
-    tls_version: 'TLSv1.2',
-    tls_cipher: 'ECDHE-ECDSA-AES128-GCM-SHA256',
+    tls_version: 'TLS 1.2',
+    tls_cipher: 'AES-128',
     tls_days_to_expiry: -3,
     ssl_expiry: '2026-12-12',
     ssl_issuer: 'Google Trust Services',
     technologies: ['Cloudflare', 'Nginx', 'WordPress', 'PHP'],
     external_domains: ['gob.bo', 'eldeber.com.bo', 'fonts.googleapis.com'],
+    subdomains: [
+      { host: 'fotos.abi.bo', role: 'Archivo fotográfico', status: 'down', country: 'Estados Unidos', connects_to: ['abi.bo'] },
+    ],
+    uptime_history: make30Days([12], [0]),
+    outage_history: [
+      { started_at: '2026-12-15T08:00:00Z', ended_at: null, duration_minutes: null, http_status: 502, reason: 'Fallo de enlace con el servidor de origen' },
+      { started_at: '2026-12-03T19:00:00Z', ended_at: '2026-12-03T20:10:00Z', duration_minutes: 70, http_status: 502, reason: 'Fallo de enlace con el servidor de origen' },
+    ],
     dns_has_spf: true,
     dns_has_dmarc: false,
     dns_has_caa: false,
@@ -356,11 +454,11 @@ const SAMPLE_SITES: SiteRecord[] = [
     last_changed_at: '2026-12-13T08:00:00Z',
     change_count: 1,
     last_archived_at: '2026-12-13T08:05:00Z',
-    last_archive_reasons: ['content_changed'],
+    last_archive_reasons: ['Cambio de contenido'],
   },
   {
     domain: 'ine.gob.bo',
-    sector: '.gob.bo (Estado)',
+    sector: 'Estado',
     status: 'up',
     http_status: 200,
     ping_ms: 129,
@@ -369,23 +467,29 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'cloudflare',
     ip: '104.26.10.17',
     asn: 'AS13335',
-    isp: 'Cloudflare, Inc.',
-    org: 'Cloudflare, Inc.',
-    country: 'United States',
+    isp: 'Cloudflare',
+    org: 'Cloudflare',
+    country: 'Estados Unidos',
     is_hosted_in_bolivia: false,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'gru-ix.net', ip: '187.16.216.24', asn: 'AS22548', location: 'São Paulo, BR (IX.br)', rtt_ms: 94, is_bolivia: false },
-      { hop: 3, host: 'www.ine.gob.bo', ip: '104.26.10.17', asn: 'AS13335', location: 'Cloudflare Edge', rtt_ms: 129, is_bolivia: false },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'gru-ix.net', ip: '187.16.216.24', asn: 'IX.br', location: 'São Paulo, Brasil', rtt_ms: 94, is_bolivia: false },
+      { hop: 3, host: 'www.ine.gob.bo', ip: '104.26.10.17', asn: 'Cloudflare', location: 'Red de distribución Cloudflare', rtt_ms: 129, is_bolivia: false },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 72,
     ssl_expiry: '2027-02-25',
     ssl_issuer: 'Google Trust Services',
     technologies: ['Cloudflare', 'Nginx', 'WordPress'],
     external_domains: ['gob.bo', 'bcb.gob.bo', 'fonts.googleapis.com'],
+    subdomains: [
+      { host: 'censo.ine.gob.bo', role: 'Portal del Censo', status: 'up', country: 'Estados Unidos', connects_to: ['ine.gob.bo', 'gob.bo'] },
+      { host: 'anda.ine.gob.bo', role: 'Catálogo de encuestas', status: 'up', country: 'Bolivia', connects_to: ['ine.gob.bo'] },
+    ],
+    uptime_history: make30Days([], []),
+    outage_history: [],
     dns_has_spf: true,
     dns_has_dmarc: true,
     dns_has_caa: true,
@@ -399,11 +503,11 @@ const SAMPLE_SITES: SiteRecord[] = [
     last_changed_at: '2026-12-12T14:00:00Z',
     change_count: 2,
     last_archived_at: '2026-12-12T14:04:00Z',
-    last_archive_reasons: ['content_changed'],
+    last_archive_reasons: ['Cambio de contenido'],
   },
   {
     domain: 'bcb.gob.bo',
-    sector: '.gob.bo (Estado)',
+    sector: 'Estado',
     status: 'up',
     http_status: 200,
     ping_ms: 29,
@@ -412,23 +516,28 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'Apache',
     ip: '200.87.17.10',
     asn: 'AS6568',
-    isp: 'ENTEL S.A.',
-    org: 'ENTEL S.A. Bolivia',
+    isp: 'ENTEL Bolivia',
+    org: 'ENTEL Bolivia',
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 5, is_bolivia: true },
-      { hop: 2, host: 'core-lpz.entel.bo', ip: '190.129.2.11', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 16, is_bolivia: true },
-      { hop: 3, host: 'www.bcb.gob.bo', ip: '200.87.17.10', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 29, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 5, is_bolivia: true },
+      { hop: 2, host: 'core-lpz.entel.bo', ip: '190.129.2.11', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 16, is_bolivia: true },
+      { hop: 3, host: 'www.bcb.gob.bo', ip: '200.87.17.10', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 29, is_bolivia: true },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 180,
     ssl_expiry: '2027-06-13',
-    ssl_issuer: 'DigiCert Inc',
+    ssl_issuer: 'DigiCert',
     technologies: ['Apache', 'Drupal', 'Bootstrap'],
     external_domains: ['gob.bo', 'ine.gob.bo', 'impuestos.gob.bo'],
+    subdomains: [
+      { host: 'bonos.bcb.gob.bo', role: 'Consulta de bonos', status: 'up', country: 'Bolivia', connects_to: ['bcb.gob.bo'] },
+    ],
+    uptime_history: make30Days([], []),
+    outage_history: [],
     dns_has_spf: true,
     dns_has_dmarc: true,
     dns_has_caa: true,
@@ -446,7 +555,7 @@ const SAMPLE_SITES: SiteRecord[] = [
   },
   {
     domain: 'aduana.gob.bo',
-    sector: '.gob.bo (Estado)',
+    sector: 'Estado',
     status: 'up',
     http_status: 200,
     ping_ms: 35,
@@ -455,22 +564,30 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'nginx',
     ip: '190.129.92.20',
     asn: 'AS6568',
-    isp: 'ENTEL S.A.',
-    org: 'ENTEL S.A. Bolivia',
+    isp: 'ENTEL Bolivia',
+    org: 'ENTEL Bolivia',
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'www.aduana.gob.bo', ip: '190.129.92.20', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 35, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'www.aduana.gob.bo', ip: '190.129.92.20', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 35, is_bolivia: true },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 95,
     ssl_expiry: '2027-03-20',
-    ssl_issuer: 'Sectigo Limited',
+    ssl_issuer: 'Sectigo',
     technologies: ['Nginx', 'Bootstrap'],
     external_domains: ['gob.bo', 'impuestos.gob.bo'],
+    subdomains: [
+      { host: 'suma.aduana.gob.bo', role: 'Sistema Único de Modernización', status: 'up', country: 'Bolivia', connects_to: ['aduana.gob.bo', 'impuestos.gob.bo'] },
+      { host: 'subastas.aduana.gob.bo', role: 'Subastas electrónicas', status: 'up', country: 'Bolivia', connects_to: ['aduana.gob.bo'] },
+    ],
+    uptime_history: make30Days([15], []),
+    outage_history: [
+      { started_at: '2026-11-30T03:00:00Z', ended_at: '2026-11-30T04:20:00Z', duration_minutes: 80, http_status: 503, reason: 'Ventana de mantenimiento nocturno' },
+    ],
     dns_has_spf: true,
     dns_has_dmarc: true,
     dns_has_caa: false,
@@ -488,7 +605,7 @@ const SAMPLE_SITES: SiteRecord[] = [
   },
   {
     domain: 'impuestos.gob.bo',
-    sector: '.gob.bo (Estado)',
+    sector: 'Estado',
     status: 'up',
     http_status: 200,
     ping_ms: 31,
@@ -497,22 +614,30 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'nginx',
     ip: '190.129.85.44',
     asn: 'AS6568',
-    isp: 'ENTEL S.A.',
-    org: 'ENTEL S.A. Bolivia',
+    isp: 'ENTEL Bolivia',
+    org: 'ENTEL Bolivia',
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'www.impuestos.gob.bo', ip: '190.129.85.44', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 31, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'www.impuestos.gob.bo', ip: '190.129.85.44', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 31, is_bolivia: true },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 112,
     ssl_expiry: '2027-04-06',
-    ssl_issuer: 'DigiCert Inc',
+    ssl_issuer: 'DigiCert',
     technologies: ['Nginx', 'React'],
     external_domains: ['gob.bo', 'aduana.gob.bo', 'bcb.gob.bo'],
+    subdomains: [
+      { host: 'siat.impuestos.gob.bo', role: 'Facturación en línea', status: 'up', country: 'Bolivia', connects_to: ['impuestos.gob.bo', 'gob.bo'] },
+      { host: 'oficinavirtual.impuestos.gob.bo', role: 'Oficina virtual', status: 'up', country: 'Bolivia', connects_to: ['impuestos.gob.bo'] },
+    ],
+    uptime_history: make30Days([4], []),
+    outage_history: [
+      { started_at: '2026-12-11T16:10:00Z', ended_at: '2026-12-11T16:55:00Z', duration_minutes: 45, http_status: 503, reason: 'Congestión en vencimiento tributario' },
+    ],
     dns_has_spf: true,
     dns_has_dmarc: true,
     dns_has_caa: true,
@@ -530,33 +655,39 @@ const SAMPLE_SITES: SiteRecord[] = [
   },
   {
     domain: 'lapaz.bo',
-    sector: '.bo (General)',
+    sector: 'Estado',
     status: 'up',
     http_status: 200,
     ping_ms: 141,
     final_url: 'https://lapaz.bo/',
-    title: 'Gobierno Autónomo Municipal de La Paz',
+    title: 'Gobierno Municipal de La Paz',
     server: 'cloudflare',
     ip: '172.67.152.34',
     asn: 'AS13335',
-    isp: 'Cloudflare, Inc.',
-    org: 'Cloudflare, Inc.',
-    country: 'United States',
+    isp: 'Cloudflare',
+    org: 'Cloudflare',
+    country: 'Estados Unidos',
     is_hosted_in_bolivia: false,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'intl-gw.entel.bo', ip: '190.129.0.14', asn: 'AS6568', location: 'Salida Internacional BO', rtt_ms: 29, is_bolivia: true },
-      { hop: 3, host: 'mia-b1.telxius.net', ip: '213.140.37.9', asn: 'AS12956', location: 'Miami, US (Tránsito)', rtt_ms: 128, is_bolivia: false },
-      { hop: 4, host: 'lapaz.bo', ip: '172.67.152.34', asn: 'AS13335', location: 'Miami, US (Cloudflare)', rtt_ms: 141, is_bolivia: false },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'intl-gw.entel.bo', ip: '190.129.0.14', asn: 'ENTEL', location: 'Salida internacional', rtt_ms: 29, is_bolivia: true },
+      { hop: 3, host: 'mia-b1.telxius.net', ip: '213.140.37.9', asn: 'Telxius', location: 'Miami, Estados Unidos', rtt_ms: 128, is_bolivia: false },
+      { hop: 4, host: 'lapaz.bo', ip: '172.67.152.34', asn: 'Cloudflare', location: 'Miami (Cloudflare)', rtt_ms: 141, is_bolivia: false },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 41,
     ssl_expiry: '2027-01-25',
     ssl_issuer: "Let's Encrypt",
     technologies: ['Cloudflare', 'WordPress', 'PHP'],
     external_domains: ['gob.bo', 'umsa.bo', 'fonts.googleapis.com'],
+    subdomains: [
+      { host: 'igob247.lapaz.bo', role: 'Trámites municipales 24/7', status: 'up', country: 'Estados Unidos', connects_to: ['lapaz.bo', 'gob.bo'] },
+      { host: 'sitservicios.lapaz.bo', role: 'Mapas y catastro', status: 'up', country: 'Bolivia', connects_to: ['lapaz.bo'] },
+    ],
+    uptime_history: make30Days([], []),
+    outage_history: [],
     dns_has_spf: true,
     dns_has_dmarc: false,
     dns_has_caa: false,
@@ -570,11 +701,11 @@ const SAMPLE_SITES: SiteRecord[] = [
     last_changed_at: '2026-12-15T08:00:00Z',
     change_count: 1,
     last_archived_at: '2026-12-15T08:04:00Z',
-    last_archive_reasons: ['content_changed'],
+    last_archive_reasons: ['Cambio de contenido'],
   },
   {
     domain: 'umss.edu.bo',
-    sector: '.edu.bo (Educación)',
+    sector: 'Educación',
     status: 'up',
     http_status: 200,
     ping_ms: 39,
@@ -583,24 +714,32 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'Apache',
     ip: '167.157.26.15',
     asn: 'AS27882',
-    isp: 'AXS Bolivia S.A.',
-    org: 'AXS Bolivia S.A.',
+    isp: 'AXS Bolivia',
+    org: 'AXS Bolivia',
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'ixp-lpz.pit.bo', ip: '200.105.128.4', asn: 'AS262155', location: 'PIT Bolivia (La Paz)', rtt_ms: 15, is_bolivia: true },
-      { hop: 3, host: 'cbb-gw.axs.bo', ip: '181.188.130.4', asn: 'AS27882', location: 'Cochabamba, BO', rtt_ms: 32, is_bolivia: true },
-      { hop: 4, host: 'www.umss.edu.bo', ip: '167.157.26.15', asn: 'AS27882', location: 'Campus UMSS (Cochabamba)', rtt_ms: 39, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'ixp-lpz.pit.bo', ip: '200.105.128.4', asn: 'PIT Bolivia', location: 'Punto de intercambio (La Paz)', rtt_ms: 15, is_bolivia: true },
+      { hop: 3, host: 'cbb-gw.axs.bo', ip: '181.188.130.4', asn: 'AXS', location: 'Cochabamba, Bolivia', rtt_ms: 32, is_bolivia: true },
+      { hop: 4, host: 'www.umss.edu.bo', ip: '167.157.26.15', asn: 'AXS', location: 'Campus UMSS (Cochabamba)', rtt_ms: 39, is_bolivia: true },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 59,
     ssl_expiry: '2027-02-12',
     ssl_issuer: "Let's Encrypt",
     technologies: ['Apache', 'WordPress', 'PHP'],
     external_domains: ['umsa.bo', 'uagrm.edu.bo', 'cdn.jsdelivr.net'],
+    subdomains: [
+      { host: 'websis.umss.edu.bo', role: 'Inscripciones WebSISS', status: 'up', country: 'Bolivia', connects_to: ['umss.edu.bo'] },
+      { host: 'campus.umss.edu.bo', role: 'Aulas virtuales', status: 'up', country: 'Bolivia', connects_to: ['umss.edu.bo', 'websis.umss.edu.bo'] },
+    ],
+    uptime_history: make30Days([8], []),
+    outage_history: [
+      { started_at: '2026-12-07T14:00:00Z', ended_at: '2026-12-07T15:15:00Z', duration_minutes: 75, http_status: 503, reason: 'Saturación temporal en WebSISS' },
+    ],
     dns_has_spf: true,
     dns_has_dmarc: false,
     dns_has_caa: false,
@@ -618,7 +757,7 @@ const SAMPLE_SITES: SiteRecord[] = [
   },
   {
     domain: 'uagrm.edu.bo',
-    sector: '.edu.bo (Educación)',
+    sector: 'Educación',
     status: 'up',
     http_status: 200,
     ping_ms: 46,
@@ -627,23 +766,28 @@ const SAMPLE_SITES: SiteRecord[] = [
     server: 'nginx',
     ip: '190.181.24.30',
     asn: 'AS27839',
-    isp: 'COTAS R.L.',
+    isp: 'COTAS',
     org: 'COTAS Santa Cruz',
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'scz-core.cotas.bo', ip: '190.181.0.5', asn: 'AS27839', location: 'Santa Cruz, BO', rtt_ms: 38, is_bolivia: true },
-      { hop: 3, host: 'www.uagrm.edu.bo', ip: '190.181.24.30', asn: 'AS27839', location: 'Santa Cruz, BO', rtt_ms: 46, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'scz-core.cotas.bo', ip: '190.181.0.5', asn: 'COTAS', location: 'Santa Cruz, Bolivia', rtt_ms: 38, is_bolivia: true },
+      { hop: 3, host: 'www.uagrm.edu.bo', ip: '190.181.24.30', asn: 'COTAS', location: 'Santa Cruz, Bolivia', rtt_ms: 46, is_bolivia: true },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.2',
-    tls_cipher: 'ECDHE-RSA-AES256-GCM-SHA384',
+    tls_version: 'TLS 1.2',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 27,
     ssl_expiry: '2027-01-11',
     ssl_issuer: "Let's Encrypt",
     technologies: ['Nginx', 'Bootstrap'],
     external_domains: ['umsa.bo', 'umss.edu.bo', 'fonts.googleapis.com'],
+    subdomains: [
+      { host: 'perfil.uagrm.edu.bo', role: 'Perfil estudiantil', status: 'up', country: 'Bolivia', connects_to: ['uagrm.edu.bo'] },
+    ],
+    uptime_history: make30Days([], []),
+    outage_history: [],
     dns_has_spf: true,
     dns_has_dmarc: false,
     dns_has_caa: false,
@@ -661,32 +805,39 @@ const SAMPLE_SITES: SiteRecord[] = [
   },
   {
     domain: 'ucb.edu.bo',
-    sector: '.edu.bo (Educación)',
+    sector: 'Educación',
     status: 'up',
     http_status: 200,
     ping_ms: 118,
     final_url: 'https://www.ucb.edu.bo/',
-    title: 'Universidad Católica Boliviana San Pablo',
+    title: 'Universidad Católica Boliviana',
     server: 'cloudflare',
     ip: '104.21.74.112',
     asn: 'AS13335',
-    isp: 'Cloudflare, Inc.',
-    org: 'Cloudflare, Inc.',
-    country: 'United States',
+    isp: 'Cloudflare',
+    org: 'Cloudflare',
+    country: 'Estados Unidos',
     is_hosted_in_bolivia: false,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'gru-ix.net', ip: '187.16.216.24', asn: 'AS22548', location: 'São Paulo, BR', rtt_ms: 88, is_bolivia: false },
-      { hop: 3, host: 'www.ucb.edu.bo', ip: '104.21.74.112', asn: 'AS13335', location: 'Cloudflare Edge', rtt_ms: 118, is_bolivia: false },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'gru-ix.net', ip: '187.16.216.24', asn: 'IX.br', location: 'São Paulo, Brasil', rtt_ms: 88, is_bolivia: false },
+      { hop: 3, host: 'www.ucb.edu.bo', ip: '104.21.74.112', asn: 'Cloudflare', location: 'Red Cloudflare', rtt_ms: 118, is_bolivia: false },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 83,
     ssl_expiry: '2027-03-08',
     ssl_issuer: 'Google Trust Services',
     technologies: ['Cloudflare', 'WordPress'],
     external_domains: ['umsa.bo', 'fonts.googleapis.com', 'cdn.jsdelivr.net'],
+    subdomains: [
+      { host: 'lpz.ucb.edu.bo', role: 'Sede La Paz', status: 'up', country: 'Estados Unidos', connects_to: ['ucb.edu.bo'] },
+      { host: 'cba.ucb.edu.bo', role: 'Sede Cochabamba', status: 'up', country: 'Estados Unidos', connects_to: ['ucb.edu.bo'] },
+      { host: 'scz.ucb.edu.bo', role: 'Sede Santa Cruz', status: 'up', country: 'Estados Unidos', connects_to: ['ucb.edu.bo'] },
+    ],
+    uptime_history: make30Days([], []),
+    outage_history: [],
     dns_has_spf: true,
     dns_has_dmarc: true,
     dns_has_caa: false,
@@ -704,32 +855,39 @@ const SAMPLE_SITES: SiteRecord[] = [
   },
   {
     domain: 'usfx.bo',
-    sector: '.bo (General)',
+    sector: 'Educación',
     status: 'up',
     http_status: 200,
     ping_ms: 52,
     final_url: 'https://usfx.bo/',
-    title: 'Universidad San Francisco Xavier de Chuquisaca',
+    title: 'Universidad San Francisco Xavier',
     server: 'Apache',
     ip: '190.129.114.8',
     asn: 'AS6568',
-    isp: 'ENTEL S.A.',
-    org: 'ENTEL S.A. Bolivia',
+    isp: 'ENTEL Bolivia',
+    org: 'ENTEL Bolivia',
     country: 'Bolivia',
     is_hosted_in_bolivia: true,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'sre-edge.entel.bo', ip: '190.129.112.1', asn: 'AS6568', location: 'Sucre, BO', rtt_ms: 43, is_bolivia: true },
-      { hop: 3, host: 'usfx.bo', ip: '190.129.114.8', asn: 'AS6568', location: 'Sucre, BO', rtt_ms: 52, is_bolivia: true },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'sre-edge.entel.bo', ip: '190.129.112.1', asn: 'ENTEL', location: 'Sucre, Bolivia', rtt_ms: 43, is_bolivia: true },
+      { hop: 3, host: 'usfx.bo', ip: '190.129.114.8', asn: 'ENTEL', location: 'Sucre, Bolivia', rtt_ms: 52, is_bolivia: true },
     ],
     tls_cert_valid: false,
-    tls_version: 'TLSv1.2',
-    tls_cipher: 'ECDHE-RSA-AES128-GCM-SHA256',
+    tls_version: 'TLS 1.2',
+    tls_cipher: 'AES-128',
     tls_days_to_expiry: -12,
     ssl_expiry: '2026-12-03',
     ssl_issuer: "Let's Encrypt",
     technologies: ['Apache'],
     external_domains: ['umsa.bo'],
+    subdomains: [
+      { host: 'ecampus.usfx.bo', role: 'Campus virtual', status: 'up', country: 'Bolivia', connects_to: ['usfx.bo'] },
+    ],
+    uptime_history: make30Days([13], []),
+    outage_history: [
+      { started_at: '2026-12-02T22:00:00Z', ended_at: '2026-12-03T01:30:00Z', duration_minutes: 210, http_status: 0, reason: 'Certificado vencido y reinicio del servidor' },
+    ],
     dns_has_spf: false,
     dns_has_dmarc: false,
     dns_has_caa: false,
@@ -743,36 +901,42 @@ const SAMPLE_SITES: SiteRecord[] = [
     last_changed_at: null,
     change_count: 0,
     last_archived_at: null,
-    last_archive_reasons: ['never_in_wayback'],
+    last_archive_reasons: ['Sin copia previa'],
   },
   {
     domain: 'eldeber.com.bo',
-    sector: '.com.bo (Empresas)',
+    sector: 'Medios',
     status: 'up',
     http_status: 200,
     ping_ms: 92,
     final_url: 'https://eldeber.com.bo/',
-    title: 'EL DEBER — Noticias de Bolivia y el Mundo',
+    title: 'EL DEBER',
     server: 'cloudflare',
     ip: '104.18.26.201',
     asn: 'AS13335',
-    isp: 'Cloudflare, Inc.',
-    org: 'Cloudflare, Inc.',
-    country: 'United States',
+    isp: 'Cloudflare',
+    org: 'Cloudflare',
+    country: 'Estados Unidos',
     is_hosted_in_bolivia: false,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'gru-ix.net', ip: '187.16.216.24', asn: 'AS22548', location: 'São Paulo, BR', rtt_ms: 78, is_bolivia: false },
-      { hop: 3, host: 'eldeber.com.bo', ip: '104.18.26.201', asn: 'AS13335', location: 'Cloudflare Edge', rtt_ms: 92, is_bolivia: false },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'gru-ix.net', ip: '187.16.216.24', asn: 'IX.br', location: 'São Paulo, Brasil', rtt_ms: 78, is_bolivia: false },
+      { hop: 3, host: 'eldeber.com.bo', ip: '104.18.26.201', asn: 'Cloudflare', location: 'Red Cloudflare', rtt_ms: 92, is_bolivia: false },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 77,
     ssl_expiry: '2027-03-02',
     ssl_issuer: 'Google Trust Services',
     technologies: ['Cloudflare', 'Nginx', 'React'],
     external_domains: ['gob.bo', 'opinion.com.bo', 'fonts.googleapis.com', 'googletagmanager.com'],
+    subdomains: [
+      { host: 'radio.eldeber.com.bo', role: 'Radio en vivo', status: 'up', country: 'Estados Unidos', connects_to: ['eldeber.com.bo'] },
+      { host: 'clasificados.eldeber.com.bo', role: 'Clasificados', status: 'up', country: 'Estados Unidos', connects_to: ['eldeber.com.bo'] },
+    ],
+    uptime_history: make30Days([], []),
+    outage_history: [],
     dns_has_spf: true,
     dns_has_dmarc: true,
     dns_has_caa: true,
@@ -786,37 +950,42 @@ const SAMPLE_SITES: SiteRecord[] = [
     last_changed_at: '2026-12-15T18:00:00Z',
     change_count: 4,
     last_archived_at: '2026-12-15T18:03:00Z',
-    last_archive_reasons: ['content_changed'],
+    last_archive_reasons: ['Cambio de contenido'],
   },
   {
     domain: 'opinion.com.bo',
-    sector: '.com.bo (Empresas)',
+    sector: 'Medios',
     status: 'up',
     http_status: 200,
     ping_ms: 154,
     final_url: 'https://www.opinion.com.bo/',
-    title: 'Opinión Bolivia — Cochabamba',
+    title: 'Opinión Bolivia',
     server: 'nginx',
     ip: '52.201.44.81',
     asn: 'AS14618',
-    isp: 'Amazon.com, Inc.',
-    org: 'Amazon AWS (us-east-1)',
-    country: 'United States',
+    isp: 'Amazon AWS',
+    org: 'Amazon AWS',
+    country: 'Estados Unidos',
     is_hosted_in_bolivia: false,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'intl-gw.entel.bo', ip: '190.129.0.14', asn: 'AS6568', location: 'Salida Internacional BO', rtt_ms: 28, is_bolivia: true },
-      { hop: 3, host: 'mia-aws-gw.net', ip: '52.93.41.4', asn: 'AS16509', location: 'Miami, US (AWS Backbone)', rtt_ms: 132, is_bolivia: false },
-      { hop: 4, host: 'www.opinion.com.bo', ip: '52.201.44.81', asn: 'AS14618', location: 'Virginia, US (us-east-1)', rtt_ms: 154, is_bolivia: false },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'intl-gw.entel.bo', ip: '190.129.0.14', asn: 'ENTEL', location: 'Salida internacional', rtt_ms: 28, is_bolivia: true },
+      { hop: 3, host: 'mia-aws-gw.net', ip: '52.93.41.4', asn: 'AWS', location: 'Miami, Estados Unidos', rtt_ms: 132, is_bolivia: false },
+      { hop: 4, host: 'www.opinion.com.bo', ip: '52.201.44.81', asn: 'AWS', location: 'Virginia, Estados Unidos', rtt_ms: 154, is_bolivia: false },
     ],
     tls_cert_valid: true,
-    tls_version: 'TLSv1.3',
-    tls_cipher: 'TLS_AES_256_GCM_SHA384',
+    tls_version: 'TLS 1.3',
+    tls_cipher: 'AES-256',
     tls_days_to_expiry: 63,
     ssl_expiry: '2027-02-16',
     ssl_issuer: 'Amazon Trust Services',
     technologies: ['Nginx', 'Bootstrap'],
     external_domains: ['eldeber.com.bo', 'umss.edu.bo', 'googletagmanager.com'],
+    subdomains: [
+      { host: 'impresa.opinion.com.bo', role: 'Edición impresa', status: 'up', country: 'Estados Unidos', connects_to: ['opinion.com.bo'] },
+    ],
+    uptime_history: make30Days([], []),
+    outage_history: [],
     dns_has_spf: true,
     dns_has_dmarc: true,
     dns_has_caa: false,
@@ -834,32 +1003,39 @@ const SAMPLE_SITES: SiteRecord[] = [
   },
   {
     domain: 'erbol.com.bo',
-    sector: '.com.bo (Empresas)',
+    sector: 'Medios',
     status: 'up',
     http_status: 200,
     ping_ms: 162,
     final_url: 'https://erbol.com.bo/',
-    title: 'ERBOL — Educación Radiofónica de Bolivia',
+    title: 'ERBOL',
     server: 'Apache',
     ip: '164.92.78.20',
     asn: 'AS14061',
-    isp: 'DigitalOcean, LLC',
-    org: 'DigitalOcean NYC',
-    country: 'United States',
+    isp: 'DigitalOcean',
+    org: 'DigitalOcean',
+    country: 'Estados Unidos',
     is_hosted_in_bolivia: false,
     traceroute_hops: [
-      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'AS6568', location: 'La Paz, BO', rtt_ms: 6, is_bolivia: true },
-      { hop: 2, host: 'mia-b1.telxius.net', ip: '213.140.37.9', asn: 'AS12956', location: 'Miami, US', rtt_ms: 131, is_bolivia: false },
-      { hop: 3, host: 'erbol.com.bo', ip: '164.92.78.20', asn: 'AS14061', location: 'New York, US (DigitalOcean)', rtt_ms: 162, is_bolivia: false },
+      { hop: 1, host: 'cpe-lpz.entel.bo', ip: '190.129.10.1', asn: 'ENTEL', location: 'La Paz, Bolivia', rtt_ms: 6, is_bolivia: true },
+      { hop: 2, host: 'mia-b1.telxius.net', ip: '213.140.37.9', asn: 'Telxius', location: 'Miami, Estados Unidos', rtt_ms: 131, is_bolivia: false },
+      { hop: 3, host: 'erbol.com.bo', ip: '164.92.78.20', asn: 'DigitalOcean', location: 'Nueva York, Estados Unidos', rtt_ms: 162, is_bolivia: false },
     ],
     tls_cert_valid: false,
-    tls_version: 'TLSv1.2',
-    tls_cipher: 'ECDHE-RSA-AES128-GCM-SHA256',
+    tls_version: 'TLS 1.2',
+    tls_cipher: 'AES-128',
     tls_days_to_expiry: -2,
     ssl_expiry: '2026-12-13',
     ssl_issuer: "Let's Encrypt",
     technologies: ['Apache', 'Drupal', 'PHP'],
     external_domains: ['gob.bo', 'abi.bo', 'fonts.googleapis.com'],
+    subdomains: [
+      { host: 'radio.erbol.com.bo', role: 'Señal en vivo', status: 'up', country: 'Estados Unidos', connects_to: ['erbol.com.bo'] },
+    ],
+    uptime_history: make30Days([3], []),
+    outage_history: [
+      { started_at: '2026-12-12T10:30:00Z', ended_at: '2026-12-12T11:15:00Z', duration_minutes: 45, http_status: 500, reason: 'Error interno del servidor' },
+    ],
     dns_has_spf: true,
     dns_has_dmarc: false,
     dns_has_caa: false,
@@ -873,7 +1049,7 @@ const SAMPLE_SITES: SiteRecord[] = [
     last_changed_at: null,
     change_count: 0,
     last_archived_at: null,
-    last_archive_reasons: ['never_in_wayback'],
+    last_archive_reasons: ['Sin copia previa'],
   },
 ];
 
@@ -891,7 +1067,9 @@ export function buildSampleObservatory(): ObservatoryPayload {
   const sectorMap = new Map<string, number>();
   const countryMap = new Map<string, number>();
   const asnMap = new Map<string, { asn: string; org: string; country: string; is_bolivia: boolean; count: number }>();
-  const edgesSet = new Set<string>();
+  const linkEdgesSet = new Set<string>();
+  const subEdgesSet = new Set<string>();
+  const subNodeIds = new Set<string>();
 
   for (const s of sites) {
     for (const t of s.technologies) techMap.set(t, (techMap.get(t) ?? 0) + 1);
@@ -904,18 +1082,33 @@ export function buildSampleObservatory(): ObservatoryPayload {
       asnMap.set(s.asn, { asn: s.asn, org: s.org, country: s.country, is_bolivia: s.is_hosted_in_bolivia, count: 1 });
     }
     for (const dst of s.external_domains) {
-      if (dst !== s.domain) edgesSet.add(`${s.domain}→${dst}`);
+      if (dst !== s.domain) linkEdgesSet.add(`${s.domain}→${dst}`);
+    }
+    for (const sub of s.subdomains) {
+      subNodeIds.add(sub.host);
+      subEdgesSet.add(`${s.domain}→${sub.host}`);
+      for (const dst of sub.connects_to ?? []) {
+        if (dst !== sub.host && dst !== s.domain) {
+          linkEdgesSet.add(`${sub.host}→${dst}`);
+        }
+      }
     }
   }
 
-  const edges: GraphEdge[] = [...edgesSet].sort().map((k) => {
-    const [source, target] = k.split('→');
-    return { source, target, internal_bo: target.endsWith('.bo') };
-  });
+  const edges: GraphEdge[] = [
+    ...[...linkEdgesSet].sort().map((k) => {
+      const [source, target] = k.split('→');
+      return { source, target, internal_bo: target.endsWith('.bo'), relation: 'link' as const };
+    }),
+    ...[...subEdgesSet].sort().map((k) => {
+      const [source, target] = k.split('→');
+      return { source, target, internal_bo: true, relation: 'subdomain' as const };
+    }),
+  ];
 
   const inDeg = new Map<string, number>();
   const outDeg = new Map<string, number>();
-  const nodeIds = new Set<string>(sites.map((s) => s.domain));
+  const nodeIds = new Set<string>([...sites.map((s) => s.domain), ...subNodeIds]);
   for (const e of edges) {
     nodeIds.add(e.source);
     nodeIds.add(e.target);
@@ -926,12 +1119,14 @@ export function buildSampleObservatory(): ObservatoryPayload {
   const byDom = new Map(sites.map((s) => [s.domain, s]));
   const nodes: GraphNode[] = [...nodeIds].sort().map((id) => {
     const si = byDom.get(id);
+    const isSub = subNodeIds.has(id) && !si;
     return {
       id,
       is_monitored: Boolean(si),
       is_bo: id.endsWith('.bo'),
-      sector: si ? si.sector : id.endsWith('.bo') ? 'Externo (.bo)' : 'Terceros / CDN',
-      status: si ? si.status : 'external',
+      is_subdomain: isSub,
+      sector: si ? si.sector : isSub ? 'Subdominio' : id.endsWith('.bo') ? 'Bolivia (.bo)' : 'Externo',
+      status: si ? si.status : isSub ? 'subdomain' : 'external',
       in_degree: inDeg.get(id) ?? 0,
       out_degree: outDeg.get(id) ?? 0,
     };

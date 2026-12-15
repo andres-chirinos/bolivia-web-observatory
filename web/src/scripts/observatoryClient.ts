@@ -4,7 +4,9 @@ import {
   type GraphNode,
   type HopInfo,
   type ObservatoryPayload,
+  type OutageIncident,
   type SiteRecord,
+  type UptimeDay,
 } from '../data/sampleObservatory';
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -46,6 +48,24 @@ function fmtDate(iso?: string | null): string {
   }
 }
 
+function fmtDuration(mins?: number | null): string {
+  if (mins === null || mins === undefined) return 'En curso';
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+function plainReason(s: SiteRecord): string {
+  if (s.outage_history && s.outage_history.length > 0 && !s.outage_history[0].ended_at) {
+    return s.outage_history[0].reason;
+  }
+  if (s.http_status === 503) return 'Servidor sobrecargado o en mantenimiento';
+  if (s.http_status === 502 || s.http_status === 504) return 'Fallo de enlace con el servidor';
+  if (s.http_status >= 500) return 'Error interno del servidor';
+  return 'Sin respuesta de red';
+}
+
 function cssVar(name: string, fallback: string): string {
   const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return val || fallback;
@@ -55,39 +75,59 @@ function defaultHopsForSite(s: SiteRecord): HopInfo[] {
   if (s.traceroute_hops && s.traceroute_hops.length > 0) return s.traceroute_hops;
   if (s.is_hosted_in_bolivia) {
     return [
-      { hop: 1, host: 'isp-acceso.bo', ip: '190.129.x.x', asn: 'ISP Local', location: 'Bolivia (Acceso)', rtt_ms: 8, is_bolivia: true },
-      { hop: 2, host: 'ixp-pit.bo', ip: '200.105.128.x', asn: 'PIT Bolivia', location: 'Intercambio Nacional', rtt_ms: 18, is_bolivia: true },
-      { hop: 3, host: s.domain, ip: s.ip || '—', asn: s.asn || s.org || 'BO', location: s.country || 'Bolivia', rtt_ms: s.ping_ms > 0 ? s.ping_ms : 0, is_bolivia: true },
+      { hop: 1, host: 'acceso-local.bo', ip: '190.129.x.x', asn: 'Operador local', location: 'Tu ciudad, Bolivia', rtt_ms: 8, is_bolivia: true },
+      { hop: 2, host: 'pit.bo', ip: '200.105.128.x', asn: 'Intercambio nacional', location: 'La Paz, Bolivia', rtt_ms: 18, is_bolivia: true },
+      { hop: 3, host: s.domain, ip: s.ip || '—', asn: s.org || 'Red local', location: s.country || 'Bolivia', rtt_ms: s.ping_ms > 0 ? s.ping_ms : 0, is_bolivia: true },
     ];
   }
   return [
-    { hop: 1, host: 'isp-acceso.bo', ip: '190.129.x.x', asn: 'ISP Local', location: 'Bolivia (Acceso)', rtt_ms: 8, is_bolivia: true },
-    { hop: 2, host: 'transit-intl', ip: '—', asn: 'Tránsito Internacional', location: 'Salida Internacional', rtt_ms: 95, is_bolivia: false },
-    { hop: 3, host: s.domain, ip: s.ip || '—', asn: s.asn || s.org || 'Exterior', location: s.country || 'Exterior', rtt_ms: s.ping_ms > 0 ? s.ping_ms : 0, is_bolivia: false },
+    { hop: 1, host: 'acceso-local.bo', ip: '190.129.x.x', asn: 'Operador local', location: 'Tu ciudad, Bolivia', rtt_ms: 8, is_bolivia: true },
+    { hop: 2, host: 'salida-internacional', ip: '—', asn: 'Tránsito exterior', location: 'Ruta internacional', rtt_ms: 95, is_bolivia: false },
+    { hop: 3, host: s.domain, ip: s.ip || '—', asn: s.org || 'Exterior', location: s.country || 'Exterior', rtt_ms: s.ping_ms > 0 ? s.ping_ms : 0, is_bolivia: false },
   ];
 }
 
-function setupThemeSwitcher(onThemeChange: () => void): void {
-  const sel = document.getElementById('theme-select') as HTMLSelectElement | null;
-  if (!sel) return;
-  try {
-    const saved = localStorage.getItem('bwo-theme');
-    if (saved === 'light' || saved === 'dark') {
-      sel.value = saved;
-    } else {
-      sel.value = 'system';
-    }
-  } catch {}
+function buildUptimeStrip(history: UptimeDay[], large = false): HTMLElement {
+  const days = history && history.length > 0 ? history : [{ date: 'Hoy', status: 'up' as const, checks: 1, failures: 0 }];
+  const strip = el('div', large ? 'uptime-strip-lg' : 'uptime-strip');
+  const slice = large ? days.slice(-30) : days.slice(-18);
+  for (const d of slice) {
+    const tick = el('span', 'uptime-tick');
+    tick.setAttribute('data-state', d.status);
+    const label = d.status === 'up' ? 'Operativo' : d.status === 'degraded' ? 'Caída breve' : 'Caído';
+    tick.title = `${d.date}: ${label}`;
+    strip.appendChild(tick);
+  }
+  return strip;
+}
 
-  sel.addEventListener('change', () => {
-    const val = sel.value;
-    if (val === 'light' || val === 'dark') {
-      document.documentElement.setAttribute('data-theme', val);
-      try { localStorage.setItem('bwo-theme', val); } catch {}
-    } else {
-      document.documentElement.removeAttribute('data-theme');
-      try { localStorage.removeItem('bwo-theme'); } catch {}
-    }
+function setupThemeToggle(onThemeChange: () => void): void {
+  const btn = document.getElementById('theme-toggle') as HTMLButtonElement | null;
+  const icon = document.getElementById('theme-toggle-icon');
+  const label = document.getElementById('theme-toggle-label');
+  if (!btn) return;
+
+  function syncUi(): void {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    btn?.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+    if (icon) icon.textContent = isDark ? '☀' : '☾';
+    if (label) label.textContent = isDark ? 'Claro' : 'Oscuro';
+  }
+
+  // Always start in light unless user previously picked dark
+  let saved = 'light';
+  try {
+    saved = localStorage.getItem('bwo-theme') === 'dark' ? 'dark' : 'light';
+  } catch {}
+  document.documentElement.setAttribute('data-theme', saved);
+  syncUi();
+
+  btn.addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme');
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('bwo-theme', next); } catch {}
+    syncUi();
     onThemeChange();
   });
 }
@@ -106,12 +146,8 @@ function setupTabs(onTabSwitch: (tabId: string) => void): void {
       t.tabIndex = selected ? 0 : -1;
     }
     for (const p of panels) {
-      const match = p.dataset.panel === targetId;
-      if (match) {
-        p.removeAttribute('hidden');
-      } else {
-        p.setAttribute('hidden', 'until-found');
-      }
+      if (p.dataset.panel === targetId) p.removeAttribute('hidden');
+      else p.setAttribute('hidden', 'until-found');
     }
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (moveFocus) tab.focus();
@@ -162,14 +198,14 @@ function setupDialogLightDismissFallback(dialog: HTMLDialogElement): void {
   });
 }
 
-function renderOsiLayerCard(
-  code: string,
-  name: string,
+function renderSectionBox(
+  wordTitle: string,
+  subtitle: string,
   contentBuilder: (container: HTMLElement) => void
 ): HTMLElement {
   const card = el('section', 'osi-layer-card');
-  const head = el('div', 'osi-layer-head');
-  head.append(el('span', 'osi-layer-name', name), el('span', 'osi-layer-pill', code));
+  const head = el('div');
+  head.append(el('div', 'osi-layer-name', wordTitle), el('div', 'kv-label', subtitle));
   card.appendChild(head);
   contentBuilder(card);
   return card;
@@ -199,20 +235,21 @@ function renderHopList(container: HTMLElement, hops: HopInfo[]): void {
     row.appendChild(el('div', 'hop-num', h.hop));
 
     const mid = el('div');
-    mid.appendChild(el('div', 'hop-host', `${h.host}${h.ip && h.ip !== '—' ? ` (${h.ip})` : ''}`));
-    mid.appendChild(el('div', 'hop-sub', `${h.location}${h.asn ? ` · ${h.asn}` : ''}`));
+    mid.appendChild(el('div', 'hop-host', h.location));
+    mid.appendChild(el('div', 'hop-sub', `${h.host}${h.asn ? ` · ${h.asn}` : ''}`));
     row.appendChild(mid);
 
     const right = el('div');
-    const rttText = h.rtt_ms > 0 ? `${h.rtt_ms} ms` : 'timeout';
-    const badge = el('span', h.is_bolivia ? 'badge badge-ok' : 'badge badge-info', rttText);
-    right.appendChild(badge);
+    const rttText = h.rtt_ms > 0 ? `${h.rtt_ms} ms` : 'sin respuesta';
+    right.appendChild(el('span', h.is_bolivia ? 'badge badge-ok' : 'badge badge-info', rttText));
     row.appendChild(right);
 
     list.appendChild(row);
   }
   container.appendChild(list);
 }
+
+type GraphMode = 'subdomains' | 'bo' | 'all';
 
 class InteractiveWebGraph {
   private canvas: HTMLCanvasElement;
@@ -222,7 +259,7 @@ class InteractiveWebGraph {
   private siteMap: Map<string, SiteRecord>;
   private onInspectSite: (domain: string) => void;
 
-  private boOnly = false;
+  private mode: GraphMode = 'subdomains';
   private searchQuery = '';
   private selectedId: string | null = null;
   private hoveredId: string | null = null;
@@ -252,8 +289,8 @@ class InteractiveWebGraph {
     this.rebuildSimulation();
   }
 
-  public setBoOnly(val: boolean): void {
-    this.boOnly = val;
+  public setMode(mode: GraphMode): void {
+    this.mode = mode;
     this.rebuildSimulation();
   }
 
@@ -280,13 +317,26 @@ class InteractiveWebGraph {
   }
 
   private rebuildSimulation(): void {
-    const edges = this.boOnly ? this.allEdges.filter((e) => e.internal_bo) : this.allEdges;
+    let edges: GraphEdge[];
+    if (this.mode === 'bo') {
+      edges = this.allEdges.filter((e) => e.internal_bo && e.relation !== 'subdomain');
+    } else if (this.mode === 'subdomains') {
+      edges = this.allEdges.filter((e) => e.internal_bo);
+    } else {
+      edges = this.allEdges;
+    }
+
     const activeIds = new Set<string>();
     for (const e of edges) {
       activeIds.add(e.source);
       activeIds.add(e.target);
     }
-    const nodes = this.allNodes.filter((n) => (this.boOnly ? n.is_bo && (activeIds.has(n.id) || n.is_monitored) : activeIds.has(n.id) || n.is_monitored));
+
+    const nodes = this.allNodes.filter((n) => {
+      if (this.mode === 'bo') return n.is_bo && !n.is_subdomain && (activeIds.has(n.id) || n.is_monitored);
+      if (this.mode === 'subdomains') return n.is_bo && (activeIds.has(n.id) || n.is_monitored);
+      return activeIds.has(n.id) || n.is_monitored;
+    });
 
     const rect = this.canvas.getBoundingClientRect();
     const w = rect.width || 720;
@@ -299,14 +349,14 @@ class InteractiveWebGraph {
     this.simNodes = nodes.map((n, i) => {
       const angle = (i / Math.max(nodes.length, 1)) * Math.PI * 2;
       const deg = n.in_degree + n.out_degree;
-      const ring = n.is_bo ? radius * (0.65 + (i % 3) * 0.16) : radius * 1.15;
+      const ring = n.is_subdomain ? radius * 1.05 : n.is_bo ? radius * (0.55 + (i % 3) * 0.16) : radius * 1.18;
       return {
         ...n,
         x: cx + Math.cos(angle) * ring,
         y: cy + Math.sin(angle) * ring,
         vx: 0,
         vy: 0,
-        r: Math.min(18, Math.max(7, 7 + deg * 1.1)),
+        r: n.is_subdomain ? 6 : Math.min(16, Math.max(8, 8 + deg * 0.9)),
       };
     });
 
@@ -314,11 +364,11 @@ class InteractiveWebGraph {
       this.selectedId = null;
     }
     if (!this.selectedId && this.simNodes.length > 0) {
-      const hub = [...this.simNodes].sort((a, b) => (b.in_degree + b.out_degree) - (a.in_degree + a.out_degree))[0];
+      const hub = this.simNodes.find((n) => n.id === 'gob.bo') || this.simNodes[0];
       this.selectedId = hub.id;
     }
 
-    this.runLayoutSteps(140);
+    this.runLayoutSteps(130);
     this.resizeAndDraw();
     this.renderSidePanel();
   }
@@ -332,15 +382,14 @@ class InteractiveWebGraph {
     const byId = new Map(this.simNodes.map((n) => [n.id, n]));
 
     for (let s = 0; s < steps; s++) {
-      // Repulsion
       for (let i = 0; i < this.simNodes.length; i++) {
         const a = this.simNodes[i];
         for (let j = i + 1; j < this.simNodes.length; j++) {
           const b = this.simNodes[j];
           const dx = b.x - a.x || 0.5;
           const dy = b.y - a.y || 0.5;
-          const distSq = dx * dx + dy * dy + 80;
-          const force = 2600 / distSq;
+          const distSq = dx * dx + dy * dy + 70;
+          const force = 2100 / distSq;
           const fx = (dx / Math.sqrt(distSq)) * force;
           const fy = (dy / Math.sqrt(distSq)) * force;
           a.vx -= fx;
@@ -349,7 +398,6 @@ class InteractiveWebGraph {
           b.vy += fy;
         }
       }
-      // Spring attraction along edges
       for (const e of this.visibleEdges) {
         const a = byId.get(e.source);
         const b = byId.get(e.target);
@@ -357,8 +405,8 @@ class InteractiveWebGraph {
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy) || 1;
-        const ideal = e.internal_bo ? 95 : 135;
-        const pull = (dist - ideal) * 0.012;
+        const ideal = e.relation === 'subdomain' ? 56 : e.internal_bo ? 105 : 135;
+        const pull = (dist - ideal) * (e.relation === 'subdomain' ? 0.025 : 0.011);
         const fx = (dx / dist) * pull;
         const fy = (dy / dist) * pull;
         a.vx += fx;
@@ -366,23 +414,21 @@ class InteractiveWebGraph {
         b.vx -= fx;
         b.vy -= fy;
       }
-      // Center gravity & integration
       for (const n of this.simNodes) {
-        n.vx += (cx - n.x) * 0.008;
-        n.vy += (cy - n.y) * 0.008;
-        n.vx *= 0.82;
-        n.vy *= 0.82;
-        n.x = Math.max(36, Math.min(w - 36, n.x + n.vx));
-        n.y = Math.max(32, Math.min(h - 32, n.y + n.vy));
+        n.vx = (n.vx + (cx - n.x) * 0.008) * 0.8;
+        n.vy = (n.vy + (cy - n.y) * 0.008) * 0.8;
+        n.x = Math.max(32, Math.min(w - 32, n.x + n.vx));
+        n.y = Math.max(28, Math.min(h - 28, n.y + n.vy));
       }
     }
   }
 
   private nodeColor(n: GraphNode): string {
-    if (n.status === 'down') return cssVar('--danger', '#b91c1c');
-    if (!n.is_bo) return cssVar('--ink-subtle', '#6b7688');
-    if (n.sector.includes('gob.bo')) return cssVar('--accent', '#0f766e');
-    if (n.sector.includes('edu.bo')) return cssVar('--info', '#1d4ed8');
+    if (n.status === 'down') return cssVar('--danger', '#c81e1e');
+    if (n.is_subdomain) return cssVar('--ok', '#15803d');
+    if (!n.is_bo) return cssVar('--ink-subtle', '#838b98');
+    if (n.sector.includes('Estado')) return cssVar('--accent', '#0f766e');
+    if (n.sector.includes('Educación')) return cssVar('--info', '#1d4ed8');
     return cssVar('--warn', '#b45309');
   }
 
@@ -406,27 +452,30 @@ class InteractiveWebGraph {
       }
     }
 
-    const borderCol = cssVar('--border-strong', '#94a3b8');
+    const borderCol = cssVar('--border-strong', '#cfcdc3');
     const accentCol = cssVar('--accent', '#0f766e');
-    const inkCol = cssVar('--ink', '#141a24');
+    const okCol = cssVar('--ok', '#15803d');
+    const inkCol = cssVar('--ink', '#17191c');
     const surfaceCol = cssVar('--surface', '#ffffff');
 
-    // Edges
     for (const e of this.visibleEdges) {
       const a = byId.get(e.source);
       const b = byId.get(e.target);
       if (!a || !b) continue;
-      const isHighlighted = focusId && (e.source === focusId || e.target === focusId);
+      const hi = focusId && (e.source === focusId || e.target === focusId);
+      const isSub = e.relation === 'subdomain';
+      ctx.save();
+      if (isSub) ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
-      ctx.strokeStyle = isHighlighted ? accentCol : borderCol;
-      ctx.globalAlpha = focusId ? (isHighlighted ? 0.85 : 0.16) : 0.4;
-      ctx.lineWidth = isHighlighted ? 1.8 : 1;
+      ctx.strokeStyle = hi ? (isSub ? okCol : accentCol) : borderCol;
+      ctx.globalAlpha = focusId ? (hi ? 0.88 : 0.14) : 0.42;
+      ctx.lineWidth = hi ? 1.8 : 1;
       ctx.stroke();
+      ctx.restore();
 
-      // Directional arrow head when highlighted
-      if (isHighlighted) {
+      if (hi && !isSub) {
         const angle = Math.atan2(b.y - a.y, b.x - a.x);
         const ax = b.x - Math.cos(angle) * (b.r + 5);
         const ay = b.y - Math.sin(angle) * (b.r + 5);
@@ -441,25 +490,22 @@ class InteractiveWebGraph {
     }
 
     ctx.globalAlpha = 1;
-
-    // Nodes
     for (const n of this.simNodes) {
       const dim = focusId && !neighbors.has(n.id);
       const isMatch = this.searchQuery && n.id.toLowerCase().includes(this.searchQuery);
       const isSelected = n.id === this.selectedId;
 
-      ctx.globalAlpha = dim ? 0.25 : 1;
+      ctx.globalAlpha = dim ? 0.22 : 1;
       ctx.beginPath();
       ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
       ctx.fillStyle = this.nodeColor(n);
       ctx.fill();
 
-      ctx.lineWidth = isSelected || isMatch ? 3 : 1.5;
+      ctx.lineWidth = isSelected || isMatch ? 2.8 : 1.5;
       ctx.strokeStyle = isSelected || isMatch ? inkCol : surfaceCol;
       ctx.stroke();
 
-      // Labels for hubs, selected, hovered, or matched nodes
-      if (isSelected || n.id === this.hoveredId || isMatch || n.in_degree + n.out_degree >= 3 || !focusId) {
+      if (isSelected || n.id === this.hoveredId || isMatch || (!n.is_subdomain && (!focusId || neighbors.has(n.id)))) {
         ctx.font = `${isSelected ? '600' : '500'} 11px "IBM Plex Mono", monospace`;
         ctx.fillStyle = inkCol;
         ctx.textAlign = 'center';
@@ -529,60 +575,51 @@ class InteractiveWebGraph {
 
     const node = this.simNodes.find((n) => n.id === this.selectedId);
     if (!node) {
-      side.appendChild(el('p', 'card-desc', 'Haz clic en cualquier nodo del grafo para explorar sus enlaces entrantes y salientes.'));
+      side.appendChild(el('p', 'card-desc', 'Toca cualquier punto del mapa para ver sus subdominios y enlaces.'));
       return;
     }
 
     const head = el('div');
     head.appendChild(el('h3', 'mono', node.id));
-    head.appendChild(el('p', 'card-desc', `${node.sector} · ${node.is_bo ? 'Dominio boliviano (.bo)' : 'Dependencia externa / CDN'}`));
+    head.appendChild(el('p', 'card-desc', node.is_subdomain ? 'Subdominio interno' : node.sector));
     side.appendChild(head);
 
-    const metrics = el('div', 'tag-list');
-    metrics.append(
-      el('span', 'badge badge-info', `Entrantes: ${node.in_degree}`),
-      el('span', 'badge badge-neutral', `Salientes: ${node.out_degree}`)
-    );
-    side.appendChild(metrics);
-
     if (this.siteMap.has(node.id)) {
-      const btn = el('button', 'btn btn-primary', 'Abrir Inspector OSI / TCP-IP →');
+      const btn = el('button', 'btn btn-primary', 'Ver historial y detalle');
       btn.type = 'button';
       btn.addEventListener('click', () => this.onInspectSite(node.id));
       side.appendChild(btn);
     }
 
-    const outbound = this.visibleEdges.filter((e) => e.source === node.id).map((e) => e.target);
-    const inbound = this.visibleEdges.filter((e) => e.target === node.id).map((e) => e.source);
+    const subChildren = this.visibleEdges.filter((e) => e.source === node.id && e.relation === 'subdomain').map((e) => e.target);
+    const parentDom = this.visibleEdges.filter((e) => e.target === node.id && e.relation === 'subdomain').map((e) => e.source);
+    const outbound = this.visibleEdges.filter((e) => e.source === node.id && e.relation !== 'subdomain').map((e) => e.target);
+    const inbound = this.visibleEdges.filter((e) => e.target === node.id && e.relation !== 'subdomain').map((e) => e.source);
 
-    const buildList = (title: string, items: string[]) => {
+    const buildList = (title: string, items: string[], tagLabel: string) => {
+      if (!items.length) return;
       const sec = el('div');
       sec.appendChild(el('div', 'kv-label', `${title} (${items.length})`));
-      if (!items.length) {
-        sec.appendChild(el('p', 'card-desc', 'Ninguno registrado.'));
-      } else {
-        const list = el('div', 'link-pill-list');
-        for (const target of items) {
-          const itemBtn = el('button', 'link-pill-btn');
-          itemBtn.type = 'button';
-          itemBtn.append(
-            el('span', '', target),
-            el('span', 'kv-label', target.endsWith('.bo') ? '.bo' : '3P')
-          );
-          itemBtn.addEventListener('click', () => {
-            this.selectedId = target;
-            this.renderSidePanel();
-            this.draw();
-          });
-          list.appendChild(itemBtn);
-        }
-        sec.appendChild(list);
+      const list = el('div', 'link-pill-list');
+      for (const target of items) {
+        const itemBtn = el('button', 'link-pill-btn');
+        itemBtn.type = 'button';
+        itemBtn.append(el('span', '', target), el('span', 'kv-label', tagLabel));
+        itemBtn.addEventListener('click', () => {
+          this.selectedId = target;
+          this.renderSidePanel();
+          this.draw();
+        });
+        list.appendChild(itemBtn);
       }
+      sec.appendChild(list);
       side.appendChild(sec);
     };
 
-    buildList('Enlaza hacia (salientes)', outbound);
-    buildList('Enlazado desde (entrantes)', inbound);
+    buildList('Pertenece a', parentDom, 'Padre');
+    buildList('Subdominios', subChildren, 'Sub');
+    buildList('Conecta con', outbound, '→');
+    buildList('Recibe enlaces de', inbound, '←');
   }
 }
 
@@ -603,7 +640,7 @@ export async function initObservatory(dataUrl: string): Promise<void> {
 
   const siteMap = new Map<string, SiteRecord>(payload.sites.map((s) => [s.domain, s]));
 
-  // Header & mode notice
+  // Header status chip
   const statusChip = document.getElementById('global-status-chip');
   const statusText = document.getElementById('global-status-text');
   const genAt = document.getElementById('generated-at');
@@ -611,19 +648,17 @@ export async function initObservatory(dataUrl: string): Promise<void> {
   if (statusChip && statusText) {
     if (payload.summary.down_sites > 0) {
       statusChip.setAttribute('data-state', 'degraded');
-      statusText.textContent = `${payload.summary.down_sites} sitio(s) caído(s) · ${payload.summary.uptime_pct}% UP`;
+      statusText.textContent = `${payload.summary.down_sites} caído(s) · ${payload.summary.uptime_pct}% activos`;
     } else {
       statusChip.setAttribute('data-state', 'ok');
-      statusText.textContent = `Todos operativos (${payload.summary.up_sites}/${payload.summary.total_sites})`;
+      statusText.textContent = `Todos activos (${payload.summary.up_sites}/${payload.summary.total_sites})`;
     }
   }
 
   const banner = document.getElementById('data-mode-banner');
-  if (banner) {
-    banner.hidden = !payload.is_sample;
-  }
+  if (banner) banner.hidden = !payload.is_sample;
 
-  // Site Inspector Dialog (OSI / TCP-IP vertical stack)
+  // Site Inspector Dialog (plain-Spanish, one-word sections)
   const dialog = document.getElementById('site-inspector') as HTMLDialogElement | null;
   const inspTitle = document.getElementById('inspector-domain');
   const inspSub = document.getElementById('inspector-subtitle');
@@ -635,116 +670,156 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     if (!s || !dialog || !inspTitle || !inspSub || !inspBody) return;
 
     inspTitle.textContent = s.domain;
-    inspSub.textContent = s.title || `${s.sector} · Pila completa TCP/IP · OSI`;
+    inspSub.textContent = s.title || s.sector;
     inspBody.replaceChildren();
 
-    const topActions = el('div', 'tag-list');
-    topActions.append(
-      el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status === 'up' ? 'ESTADO: UP' : `ESTADO: DOWN (${s.consecutive_failures}×)`),
+    const actions = el('div', 'tag-list');
+    actions.append(
+      el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status === 'up' ? 'Activo' : 'Caído'),
       el('span', s.is_hosted_in_bolivia ? 'badge badge-ok' : 'badge badge-info', s.is_hosted_in_bolivia ? 'Alojado en Bolivia' : `Alojado en ${s.country || 'Exterior'}`),
-      safeLink(s.final_url || `https://${s.domain}`, 'Visitar sitio ↗', 'btn')
+      safeLink(s.final_url || `https://${s.domain}`, 'Abrir sitio ↗', 'btn')
     );
     if (s.wb_latest_archive_url) {
-      topActions.appendChild(safeLink(s.wb_latest_archive_url, 'Ver en Wayback ↗', 'btn'));
+      actions.appendChild(safeLink(s.wb_latest_archive_url, 'Ver copia guardada ↗', 'btn'));
     }
-    inspBody.appendChild(topActions);
+    inspBody.appendChild(actions);
 
-    // L7 Application
+    // 1. HISTORIAL (30-day uptime + outage timeline)
     inspBody.appendChild(
-      renderOsiLayerCard('L7 · APLICACIÓN', 'Composición Web, Tecnologías y Enlaces', (box) => {
-        box.appendChild(
-          buildKvGrid([
-            ['URL final', safeLink(s.final_url || `https://${s.domain}`, s.final_url || `https://${s.domain}`)],
-            ['Servidor HTTP', s.server || 'No declarado'],
-            ['Sector', s.sector],
-            ['Enlaces salientes', `${s.external_domains.length} dominios`],
-          ])
-        );
-        const techWrap = el('div', 'tag-list');
-        if (s.technologies.length) {
-          for (const t of s.technologies) techWrap.appendChild(el('span', 'tag', t));
+      renderSectionBox('Historial', 'Estabilidad de los últimos 30 días y registro de caídas.', (box) => {
+        const hist = s.uptime_history || [];
+        box.appendChild(buildUptimeStrip(hist, true));
+        const leg = el('div', 'uptime-legend');
+        const upDays = hist.filter((d) => d.status === 'up').length;
+        const pct = hist.length ? Math.round((upDays / hist.length) * 100) : 100;
+        leg.append(el('span', '', 'Hace 30 días'), el('span', '', `${pct}% días sin caídas`), el('span', '', 'Hoy'));
+        box.appendChild(leg);
+
+        const outages: OutageIncident[] = s.outage_history || [];
+        if (!outages.length) {
+          box.appendChild(el('p', 'kv-label', 'Sin caídas registradas en el periodo reciente.'));
         } else {
-          techWrap.appendChild(el('span', 'kv-label', 'Sin tecnologías perfiladas todavía.'));
-        }
-        box.appendChild(techWrap);
-
-        if (s.external_domains.length) {
-          const extLabel = el('div', 'kv-label', 'Conexiones detectadas (salientes):');
-          const extTags = el('div', 'tag-list');
-          for (const d of s.external_domains.slice(0, 14)) {
-            extTags.appendChild(el('span', 'tag mono', d));
+          const list = el('div', 'outage-list');
+          for (const o of outages) {
+            const item = el('div', 'outage-item');
+            const main = el('div', 'outage-main');
+            const dot = el('span', 'outage-dot');
+            dot.setAttribute('data-active', o.ended_at ? 'false' : 'true');
+            const txt = el('div');
+            txt.append(
+              el('div', 'outage-reason', o.reason),
+              el('div', 'outage-meta', `${fmtDate(o.started_at)}${o.ended_at ? ` → ${fmtDate(o.ended_at)}` : ' (sigue caído)'}`)
+            );
+            main.append(dot, txt);
+            item.append(main, el('span', o.ended_at ? 'badge badge-neutral' : 'badge badge-danger', fmtDuration(o.duration_minutes)));
+            list.appendChild(item);
           }
-          box.append(extLabel, extTags);
+          box.appendChild(list);
         }
       })
     );
 
-    inspBody.appendChild(el('div', 'stack-connector', '▲ entrega HTML/TLS al navegador del usuario ▲'));
-
-    // L5-L6 Security / TLS & DNS
+    // 2. SUBDOMINIOS
     inspBody.appendChild(
-      renderOsiLayerCard('L5–L6 · SEGURIDAD Y DNS', 'Cifrado TLS/SSL e Higiene DNS', (box) => {
-        const expText =
-          s.tls_days_to_expiry !== null && s.tls_days_to_expiry !== undefined
-            ? `${s.tls_days_to_expiry} días (${s.ssl_expiry || '—'})`
-            : s.ssl_expiry || '—';
-        box.appendChild(
-          buildKvGrid([
-            ['Certificado TLS', s.tls_cert_valid ? `Válido (${s.tls_version || 'HTTPS'})` : 'Inválido / Expirado'],
-            ['Emisor SSL', s.ssl_issuer || '—'],
-            ['Expiración', expText],
-            ['Suite de cifrado', s.tls_cipher || '—'],
-            ['SPF / DMARC', `SPF: ${s.dns_has_spf ? 'Sí' : 'No'} · DMARC: ${s.dns_has_dmarc ? 'Sí' : 'No'}`],
-            ['CAA / DNSSEC', `CAA: ${s.dns_has_caa ? 'Sí' : 'No'} · DNSSEC: ${s.dns_has_dnssec ? 'Sí' : 'No'}`],
-          ])
-        );
+      renderSectionBox('Subdominios', 'Portales internos dentro de este dominio y hacia dónde se conectan.', (box) => {
+        const subs = s.subdomains || [];
+        if (!subs.length) {
+          box.appendChild(el('p', 'kv-label', 'No se detectaron subdominios adicionales aún.'));
+          return;
+        }
+        const tree = el('div', 'subdomain-tree');
+        for (const sub of subs) {
+          const br = el('div', 'sub-branch');
+          const top = el('div', 'sub-branch-top');
+          top.append(
+            el('span', 'sub-branch-host', sub.host),
+            el('span', sub.status === 'down' ? 'badge badge-danger' : 'badge badge-ok', sub.status === 'down' ? 'Caído' : 'Activo')
+          );
+          br.appendChild(top);
+          br.appendChild(el('div', 'sub-branch-meta', `${sub.role}${sub.country ? ` · ${sub.country}` : ''}`));
+          if (sub.connects_to && sub.connects_to.length) {
+            const conns = el('div', 'sub-connections');
+            conns.appendChild(el('span', '', 'Conecta con:'));
+            for (const c of sub.connects_to) {
+              const pill = el('button', 'sub-conn-pill', c);
+              pill.type = 'button';
+              pill.addEventListener('click', () => {
+                if (siteMap.has(c)) openInspector(c);
+              });
+              conns.appendChild(pill);
+            }
+            br.appendChild(conns);
+          }
+          tree.appendChild(br);
+        }
+        box.appendChild(tree);
       })
     );
 
-    inspBody.appendChild(el('div', 'stack-connector', '▲ handshake TCP + TLS sobre IP ▲'));
-
-    // L4 Transport
+    // 3. RECORRIDO (Where it lives & how traffic travels)
     inspBody.appendChild(
-      renderOsiLayerCard('L4 · TRANSPORTE Y DISPONIBILIDAD', 'Respuesta HTTP y Latencia', (box) => {
+      renderSectionBox('Recorrido', 'Dónde está guardado el sitio y por qué redes pasa hasta llegar a ti.', (box) => {
         box.appendChild(
           buildKvGrid([
-            ['Código HTTP', s.http_status ? `HTTP ${s.http_status}` : 'Sin respuesta'],
-            ['Latencia Ping', s.ping_ms >= 0 ? `${s.ping_ms} ms` : 'Sin respuesta ICMP'],
-            ['Último chequeo', fmtDate(s.last_checked_at)],
-            ['Caído desde', s.down_since ? fmtDate(s.down_since) : 'Operativo'],
+            ['País', s.country || 'Desconocido'],
+            ['Proveedor', s.org || s.isp || '—'],
+            ['Dirección', s.ip || '—'],
+            ['Tiempo de respuesta', s.ping_ms >= 0 ? `${s.ping_ms} ms` : 'Sin respuesta'],
           ])
         );
-      })
-    );
-
-    inspBody.appendChild(el('div', 'stack-connector', '▲ enrutamiento BGP / saltos de red ▲'));
-
-    // L1-L3 Network & Hosting + Hops
-    inspBody.appendChild(
-      renderOsiLayerCard('L1–L3 · RED, RUTA Y ALOJAMIENTO', 'Dónde está alojado y por dónde pasa', (box) => {
-        box.appendChild(
-          buildKvGrid([
-            ['Dirección IP', s.ip || 'No resuelta'],
-            ['ASN', s.asn || '—'],
-            ['Proveedor / ISP', s.org || s.isp || '—'],
-            ['País de alojamiento', s.country || 'Desconocido'],
-          ])
-        );
-        box.appendChild(el('div', 'kv-label', 'Trayectoria de paquetes (Usuario → Servidor):'));
         renderHopList(box, defaultHopsForSite(s));
       })
     );
 
-    // Historical Archive Layer
+    // 4. SEGURIDAD
     inspBody.appendChild(
-      renderOsiLayerCard('ARCHIVO · PRESERVACIÓN', 'Wayback Machine y Detección de Cambios', (box) => {
+      renderSectionBox('Seguridad', 'Candado de conexión segura y protección contra suplantación de correo.', (box) => {
         box.appendChild(
           buildKvGrid([
-            ['Capturas Wayback', String(s.wb_total_snapshots || 0)],
+            ['Candado', s.tls_cert_valid ? `Válido (${s.tls_version || 'HTTPS'})` : 'Vencido o inválido'],
+            ['Emitido por', s.ssl_issuer || '—'],
+            ['Vence', s.ssl_expiry || '—'],
+            ['Correo protegido', s.dns_has_spf && s.dns_has_dmarc ? 'Sí (completo)' : s.dns_has_spf ? 'Parcial' : 'No configurado'],
+          ])
+        );
+      })
+    );
+
+    // 5. CONTENIDO & CONEXIONES
+    inspBody.appendChild(
+      renderSectionBox('Contenido', 'Herramientas usadas para construir el sitio y sitios con los que enlaza.', (box) => {
+        const techWrap = el('div', 'tag-list');
+        for (const t of s.technologies) techWrap.appendChild(el('span', 'tag', t));
+        if (!s.technologies.length) techWrap.appendChild(el('span', 'kv-label', 'Sin herramientas detectadas.'));
+        box.appendChild(techWrap);
+
+        if (s.external_domains.length) {
+          box.appendChild(el('div', 'kv-label', 'Enlaza hacia:'));
+          const ext = el('div', 'tag-list');
+          for (const d of s.external_domains.slice(0, 12)) {
+            if (siteMap.has(d)) {
+              const btn = el('button', 'sub-conn-pill', d);
+              btn.type = 'button';
+              btn.addEventListener('click', () => openInspector(d));
+              ext.appendChild(btn);
+            } else {
+              ext.appendChild(el('span', 'tag mono', d));
+            }
+          }
+          box.appendChild(ext);
+        }
+      })
+    );
+
+    // 6. COPIAS
+    inspBody.appendChild(
+      renderSectionBox('Copias', 'Respaldos históricos en Internet Archive y cambios detectados.', (box) => {
+        box.appendChild(
+          buildKvGrid([
+            ['Copias guardadas', String(s.wb_total_snapshots || 0)],
             ['Cambios detectados', String(s.change_count || 0)],
             ['Último cambio', fmtDate(s.last_changed_at)],
-            ['Último archivado', fmtDate(s.last_archived_at)],
-            ['Motivo archivado', s.last_archive_reasons.join(', ') || 'Sin envíos recientes'],
+            ['Última copia', fmtDate(s.last_archived_at)],
           ])
         );
       })
@@ -753,19 +828,20 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     dialog.showModal();
   }
 
-  // 1. STATUS VIEW (BASE)
+  // 1. ESTADO
   function renderKpis(): void {
     const grid = document.getElementById('kpi-grid');
     if (!grid) return;
     grid.replaceChildren();
     const sm = payload.summary;
+    const totalSubs = payload.sites.reduce((acc, s) => acc + (s.subdomains?.length || 0), 0);
     const cards = [
-      { label: 'Sitios .bo monitoreados', value: sm.total_sites, sub: `${sm.up_sites} activos ahora`, tone: '' },
-      { label: 'Disponibilidad global', value: `${sm.uptime_pct}%`, sub: 'Último ciclo de monitoreo', tone: sm.uptime_pct >= 90 ? 'ok' : '' },
-      { label: 'Caídos (DOWN)', value: sm.down_sites, sub: sm.down_sites > 0 ? 'Incidentes activos' : 'Sin caídas', tone: sm.down_sites > 0 ? 'danger' : 'ok' },
-      { label: 'Alojados en Bolivia', value: `${sm.hosted_in_bolivia_pct ?? 0}%`, sub: `${sm.hosted_in_bolivia} en infraestructura local`, tone: 'accent' },
-      { label: 'Certificado TLS válido', value: `${sm.valid_tls_pct}%`, sub: `${sm.valid_tls_sites} con HTTPS válido`, tone: '' },
-      { label: 'Preservados en Archive', value: `${sm.archived_pct}%`, sub: `${sm.archived_sites} con respaldo histórico`, tone: '' },
+      { label: 'Activos', value: `${sm.up_sites}/${sm.total_sites}`, sub: `${sm.uptime_pct}% funcionando hoy`, tone: 'ok' },
+      { label: 'Caídos', value: sm.down_sites, sub: sm.down_sites > 0 ? 'Sin respuesta ahora' : 'Ninguna caída activa', tone: sm.down_sites > 0 ? 'danger' : 'ok' },
+      { label: 'Subdominios', value: totalSubs, sub: 'Portales internos detectados', tone: '' },
+      { label: 'En Bolivia', value: `${sm.hosted_in_bolivia_pct ?? 0}%`, sub: `${sm.hosted_in_bolivia} sitios en red local`, tone: 'accent' },
+      { label: 'Seguros', value: `${sm.valid_tls_pct}%`, sub: `${sm.valid_tls_sites} con candado válido`, tone: '' },
+      { label: 'Archivados', value: `${sm.archived_pct}%`, sub: `${sm.archived_sites} con copia histórica`, tone: '' },
     ];
     for (const c of cards) {
       const card = el('article', 'kpi-card');
@@ -788,8 +864,8 @@ export async function initObservatory(dataUrl: string): Promise<void> {
 
     if (!downs.length) {
       const tr = el('tr');
-      const td = el('td', 'empty-state', 'Todos los sitios monitoreados respondieron correctamente en el último ciclo.');
-      td.colSpan = 6;
+      const td = el('td', 'empty-state', 'Todos los sitios están funcionando con normalidad.');
+      td.colSpan = 5;
       tr.appendChild(td);
       tbody.appendChild(tr);
       return;
@@ -807,26 +883,23 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       th.scope = 'row';
       th.append(el('div', 'site-cell-domain mono', s.domain), el('div', 'site-cell-title', s.title || s.sector));
 
-      const tdHttp = el('td', 'mono');
-      tdHttp.appendChild(el('span', 'badge badge-danger', s.http_status ? `HTTP ${s.http_status}` : 'Sin respuesta'));
-
-      const tdFail = el('td', 'mono', `${s.consecutive_failures}×`);
+      const tdReason = el('td', '', plainReason(s));
       const tdSince = el('td', '', fmtDate(s.down_since));
 
       const tdWb = el('td');
-      if (s.wb_latest_archive_url) {
-        tdWb.appendChild(safeLink(s.wb_latest_archive_url, `Wayback (${s.wb_total_snapshots}) ↗`));
-      } else {
-        tdWb.appendChild(el('span', 'kv-label', 'Sin respaldo'));
-      }
+      tdWb.appendChild(
+        s.wb_latest_archive_url
+          ? safeLink(s.wb_latest_archive_url, `Ver copia (${s.wb_total_snapshots}) ↗`)
+          : el('span', 'kv-label', 'Sin copia')
+      );
 
       const tdAct = el('td');
-      const btn = el('button', 'btn', 'Inspeccionar capas →');
+      const btn = el('button', 'btn', 'Historial');
       btn.type = 'button';
       btn.addEventListener('click', () => openInspector(s.domain));
       tdAct.appendChild(btn);
 
-      tr.append(th, tdHttp, tdFail, tdSince, tdWb, tdAct);
+      tr.append(th, tdReason, tdSince, tdWb, tdAct);
       tbody.appendChild(tr);
     }
   }
@@ -855,7 +928,8 @@ export async function initObservatory(dataUrl: string): Promise<void> {
 
       const filtered = payload.sites.filter((s) => {
         if (q) {
-          const hay = `${s.domain} ${s.title} ${s.org} ${s.country} ${s.technologies.join(' ')}`.toLowerCase();
+          const subStr = (s.subdomains || []).map((x) => x.host).join(' ');
+          const hay = `${s.domain} ${s.title} ${s.org} ${s.country} ${s.technologies.join(' ')} ${subStr}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         if (st === 'up' && s.status !== 'up') return false;
@@ -873,8 +947,8 @@ export async function initObservatory(dataUrl: string): Promise<void> {
 
       if (!filtered.length) {
         const tr = el('tr');
-        const td = el('td', 'empty-state', 'Ningún sitio coincide con los filtros seleccionados.');
-        td.colSpan = 7;
+        const td = el('td', 'empty-state', 'Ningún sitio coincide con los filtros.');
+        td.colSpan = 6;
         tr.appendChild(td);
         tbody.appendChild(tr);
         return;
@@ -893,34 +967,24 @@ export async function initObservatory(dataUrl: string): Promise<void> {
         th.append(el('div', 'site-cell-domain mono', s.domain), el('div', 'site-cell-title', s.title || s.sector));
 
         const tdSt = el('td');
-        tdSt.appendChild(el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status === 'up' ? 'UP' : 'DOWN'));
+        tdSt.appendChild(el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status === 'up' ? 'Activo' : 'Caído'));
 
-        const tdNet = el('td');
-        tdNet.append(
-          el('div', 'mono', s.country || '—'),
-          el('div', 'kv-label', `${s.asn || ''} ${s.org || ''}`.trim() || '—')
-        );
+        const tdHist = el('td');
+        tdHist.appendChild(buildUptimeStrip(s.uptime_history || [], false));
 
-        const tdLat = el('td', 'mono', s.http_status ? `${s.http_status}${s.ping_ms >= 0 ? ` · ${s.ping_ms}ms` : ''}` : '—');
+        const subCount = (s.subdomains || []).length;
+        const tdSub = el('td', 'mono', subCount ? `${subCount} interno${subCount === 1 ? '' : 's'}` : '—');
 
-        const tdTls = el('td');
-        tdTls.appendChild(
-          el('span', s.tls_cert_valid ? 'badge badge-ok' : 'badge badge-warn', s.tls_cert_valid ? s.tls_version || 'TLS OK' : 'TLS inválido')
-        );
-
-        const tdTech = el('td');
-        const tags = el('div', 'tag-list');
-        for (const t of s.technologies.slice(0, 3)) tags.appendChild(el('span', 'tag', t));
-        if (s.technologies.length > 3) tags.appendChild(el('span', 'tag', `+${s.technologies.length - 3}`));
-        tdTech.appendChild(tags);
+        const tdLoc = el('td');
+        tdLoc.append(el('div', '', s.country || '—'), el('div', 'kv-label', s.org || '—'));
 
         const tdAct = el('td');
-        const btn = el('button', 'btn', 'Ver capas →');
+        const btn = el('button', 'btn', 'Abrir');
         btn.type = 'button';
         btn.addEventListener('click', () => openInspector(s.domain));
         tdAct.appendChild(btn);
 
-        tr.append(th, tdSt, tdNet, tdLat, tdTls, tdTech, tdAct);
+        tr.append(th, tdSt, tdHist, tdSub, tdLoc, tdAct);
         tbody.appendChild(tr);
       }
     }
@@ -932,7 +996,7 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     renderRows();
   }
 
-  // 2. OSI & NETWORK LAYERS VIEW (L1-L4)
+  // 2. RECORRIDO
   function renderNetworkView(): void {
     const pipeline = document.getElementById('osi-pipeline');
     if (pipeline) {
@@ -945,28 +1009,28 @@ export async function initObservatory(dataUrl: string): Promise<void> {
 
       const stages = [
         {
-          code: 'L1–L3 · Origen y Soberanía',
-          title: 'Dónde vive el servidor',
+          code: 'Paso 1 · Lugar',
+          title: 'Dónde está guardado',
           metric: `${sm.hosted_in_bolivia_pct ?? 0}% en Bolivia`,
-          note: `${sm.hosted_in_bolivia} sitios en datacenters/ISPs locales; ${sm.total_sites - sm.hosted_in_bolivia} en nubes/CDNs externas.`,
+          note: `${sm.hosted_in_bolivia} sitios en servidores bolivianos y ${sm.total_sites - sm.hosted_in_bolivia} en el exterior.`,
         },
         {
-          code: 'L3 · Ruta y Tránsito',
-          title: 'Por dónde viaja el tráfico',
-          metric: avgBo && avgExt ? `${avgBo}ms BO vs ${avgExt}ms Ext.` : `${payload.asns.length} ASNs`,
-          note: 'El tráfico local cruza el PIT Bolivia; el externo suele salir vía Miami o São Paulo.',
+          code: 'Paso 2 · Camino',
+          title: 'Por dónde viaja',
+          metric: avgBo && avgExt ? `${avgBo} ms local · ${avgExt} ms fuera` : `${payload.asns.length} redes`,
+          note: 'Los sitios locales responden directo dentro del país; los externos pasan por Estados Unidos o Brasil.',
         },
         {
-          code: 'L4–L5 · Transporte y TLS',
-          title: 'Conexión segura y DNS',
-          metric: `${sm.valid_tls_pct}% TLS válido`,
-          note: `${sm.up_sites}/${sm.total_sites} responden HTTP estable con cifrado verificado.`,
+          code: 'Paso 3 · Seguridad',
+          title: 'Candado y acceso',
+          metric: `${sm.valid_tls_pct}% con candado`,
+          note: `${sm.up_sites} de ${sm.total_sites} sitios responden con conexión estable.`,
         },
         {
-          code: 'L6–L7 · Aplicación Web',
-          title: 'Composición que llega al usuario',
-          metric: `${payload.top_technologies.length} tecnologías · ${sm.graph_edges} enlaces`,
-          note: 'CMS, servidores, CDNs y dependencias de terceros que cargan en el navegador.',
+          code: 'Paso 4 · Contenido',
+          title: 'Lo que ves',
+          metric: `${payload.top_technologies.length} herramientas`,
+          note: 'Programas, servicios externos y enlaces que forman la página en tu navegador.',
         },
       ];
 
@@ -982,7 +1046,6 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       }
     }
 
-    // Countries & ASNs
     const countryBox = document.getElementById('countries-bars');
     if (countryBox) {
       countryBox.replaceChildren();
@@ -990,7 +1053,7 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       for (const c of payload.countries) {
         const row = el('div', 'bar-row');
         const meta = el('div', 'bar-meta');
-        meta.append(el('span', '', `${c.country}${c.is_bolivia ? ' (Soberanía local)' : ''}`), el('span', 'mono', c.count));
+        meta.append(el('span', '', c.country), el('span', 'mono', `${c.count} sitios`));
         const track = el('div', 'bar-track');
         const fill = el('div', 'bar-fill');
         fill.style.width = `${Math.max(5, Math.round((c.count / maxC) * 100))}%`;
@@ -1008,7 +1071,7 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       for (const a of payload.asns) {
         const row = el('div', 'bar-row');
         const meta = el('div', 'bar-meta');
-        meta.append(el('span', '', `${a.org} (${a.asn})`), el('span', 'mono', `${a.count} · ${a.country}`));
+        meta.append(el('span', '', a.org), el('span', 'mono', `${a.count} · ${a.country}`));
         const track = el('div', 'bar-track');
         const fill = el('div', 'bar-fill');
         fill.style.width = `${Math.max(5, Math.round((a.count / maxA) * 100))}%`;
@@ -1019,16 +1082,16 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       }
     }
 
-    // Traceroute Explorer
     const traceSel = document.getElementById('trace-site-select') as HTMLSelectElement | null;
     const traceOut = document.getElementById('trace-visualizer');
     if (traceSel && traceOut) {
       traceSel.replaceChildren();
       for (const s of payload.sites) {
-        const opt = el('option', '', `${s.domain} — ${s.country || '—'} (${s.asn || s.org || '—'})`);
+        const opt = el('option', '', `${s.domain} — ${s.country || '—'}`);
         opt.value = s.domain;
         traceSel.appendChild(opt);
       }
+      if (siteMap.has('lapaz.bo')) traceSel.value = 'lapaz.bo';
 
       const renderTrace = () => {
         const s = siteMap.get(traceSel.value) || payload.sites[0];
@@ -1037,10 +1100,10 @@ export async function initObservatory(dataUrl: string): Promise<void> {
         const top = el('div', 'card-header');
         const info = el('div');
         info.append(
-          el('h3', 'card-title mono', `${s.domain} → ${s.ip || 'IP desconocida'}`),
-          el('p', 'card-desc', `${s.org || s.isp || 'Proveedor desconocido'} · ${s.country || 'País desconocido'} · ${s.is_hosted_in_bolivia ? 'Ruta doméstica en Bolivia' : 'Tránsito internacional hacia el exterior'}`)
+          el('h3', 'card-title mono', s.domain),
+          el('p', 'card-desc', `${s.org || 'Proveedor'} · ${s.country || 'País desconocido'} · ${s.is_hosted_in_bolivia ? 'Conexión directa dentro de Bolivia' : 'Sale al exterior antes de responder'}`)
         );
-        const btn = el('button', 'btn btn-primary', 'Ver todas las capas →');
+        const btn = el('button', 'btn btn-primary', 'Ver historial y detalle');
         btn.type = 'button';
         btn.addEventListener('click', () => openInspector(s.domain));
         top.append(info, btn);
@@ -1053,7 +1116,81 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     }
   }
 
-  // 3. TECHNOLOGIES & SECURITY VIEW (L5-L7)
+  // 3. SUBDOMINIOS
+  function renderSubdomainsView(): void {
+    const grid = document.getElementById('subdomains-grid');
+    const searchEl = document.getElementById('subdomain-search') as HTMLInputElement | null;
+    if (!grid) return;
+
+    function drawSubdomains(): void {
+      if (!grid) return;
+      const q = (searchEl?.value || '').trim().toLowerCase();
+      grid.replaceChildren();
+
+      const matchingParents = payload.sites.filter((s) => {
+        const subs = s.subdomains || [];
+        if (!subs.length) return false;
+        if (!q) return true;
+        const hay = `${s.domain} ${s.title} ${subs.map((x) => `${x.host} ${x.role} ${(x.connects_to || []).join(' ')}`).join(' ')}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      if (!matchingParents.length) {
+        grid.appendChild(el('p', 'empty-state', 'No se encontraron subdominios para esa búsqueda.'));
+        return;
+      }
+
+      for (const s of matchingParents) {
+        const card = el('article', 'subdomain-domain-card');
+        const head = el('div', 'subdomain-parent-head');
+        const left = el('div');
+        left.append(
+          el('div', 'site-cell-domain mono', s.domain),
+          el('div', 'kv-label', `${s.title} · ${s.subdomains.length} subdominio(s)`)
+        );
+        const btn = el('button', 'btn', 'Ver detalle');
+        btn.type = 'button';
+        btn.addEventListener('click', () => openInspector(s.domain));
+        head.append(left, btn);
+        card.appendChild(head);
+
+        const tree = el('div', 'subdomain-tree');
+        for (const sub of s.subdomains) {
+          const br = el('div', 'sub-branch');
+          const top = el('div', 'sub-branch-top');
+          top.append(
+            el('span', 'sub-branch-host', sub.host),
+            el('span', sub.status === 'down' ? 'badge badge-danger' : 'badge badge-ok', sub.status === 'down' ? 'Caído' : 'Activo')
+          );
+          br.appendChild(top);
+          br.appendChild(el('div', 'sub-branch-meta', `${sub.role}${sub.country ? ` · ${sub.country}` : ''}`));
+
+          if (sub.connects_to && sub.connects_to.length) {
+            const conns = el('div', 'sub-connections');
+            conns.appendChild(el('span', '', 'Conecta con:'));
+            for (const target of sub.connects_to) {
+              const pill = el('button', 'sub-conn-pill', target);
+              pill.type = 'button';
+              pill.addEventListener('click', () => {
+                if (siteMap.has(target)) openInspector(target);
+              });
+              conns.appendChild(pill);
+            }
+            br.appendChild(conns);
+          }
+          tree.appendChild(br);
+        }
+
+        card.appendChild(tree);
+        grid.appendChild(card);
+      }
+    }
+
+    searchEl?.addEventListener('input', drawSubdomains);
+    drawSubdomains();
+  }
+
+  // 4. TECNOLOGÍA
   function renderTechView(): void {
     const techList = document.getElementById('tech-interactive-bars');
     const techSitesBox = document.getElementById('tech-sites-list');
@@ -1086,20 +1223,14 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       };
 
       const renderSitesForTech = () => {
-        techSitesHeading.textContent = selectedTech
-          ? `Sitios que usan ${selectedTech}`
-          : 'Selecciona una tecnología';
+        techSitesHeading.textContent = selectedTech ? `${selectedTech}` : 'Sitios';
         techSitesBox.replaceChildren();
         const matches = payload.sites.filter((s) => s.technologies.includes(selectedTech));
-        if (!matches.length) {
-          techSitesBox.appendChild(el('p', 'empty-state', 'Sin sitios registrados para esta tecnología.'));
-          return;
-        }
         const tableWrap = el('div', 'table-wrap');
         const tbl = el('table', 'data-table');
         const thead = el('thead');
         const htr = el('tr');
-        for (const h of ['Dominio', 'Estado', 'TLS', 'Alojamiento', '']) {
+        for (const h of ['Sitio', 'Estado', 'Ubicación', '']) {
           const th = el('th', '', h);
           th.scope = 'col';
           htr.appendChild(th);
@@ -1111,15 +1242,14 @@ export async function initObservatory(dataUrl: string): Promise<void> {
           const th = el('th', 'mono', s.domain);
           th.scope = 'row';
           const tdSt = el('td');
-          tdSt.appendChild(el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status.toUpperCase()));
-          const tdTls = el('td', '', s.tls_cert_valid ? s.tls_version || 'Válido' : 'Inválido');
+          tdSt.appendChild(el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status === 'up' ? 'Activo' : 'Caído'));
           const tdLoc = el('td', '', s.country || '—');
           const tdBtn = el('td');
-          const b = el('button', 'btn', 'Capas →');
+          const b = el('button', 'btn', 'Abrir');
           b.type = 'button';
           b.addEventListener('click', () => openInspector(s.domain));
           tdBtn.appendChild(b);
-          tr.append(th, tdSt, tdTls, tdLoc, tdBtn);
+          tr.append(th, tdSt, tdLoc, tdBtn);
           tb.appendChild(tr);
         }
         tbl.append(thead, tb);
@@ -1131,7 +1261,6 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       renderSitesForTech();
     }
 
-    // Security & DNS matrix by sector
     const secBody = document.getElementById('security-sector-tbody');
     if (secBody) {
       secBody.replaceChildren();
@@ -1146,17 +1275,16 @@ export async function initObservatory(dataUrl: string): Promise<void> {
           th,
           el('td', 'mono', String(group.length)),
           el('td', 'mono', pct((s) => s.tls_cert_valid)),
-          el('td', 'mono', pct((s) => s.tls_version === 'TLSv1.3')),
+          el('td', 'mono', pct((s) => s.tls_version.includes('1.3'))),
           el('td', 'mono', pct((s) => s.dns_has_spf)),
-          el('td', 'mono', pct((s) => s.dns_has_dmarc)),
-          el('td', 'mono', pct((s) => s.dns_has_dnssec))
+          el('td', 'mono', pct((s) => s.dns_has_dmarc))
         );
         secBody.appendChild(tr);
       }
     }
   }
 
-  // 4. INTERACTIVE WEB GRAPH VIEW
+  // 5. CONEXIONES (Interactive Graph with Subdomains)
   let graphInstance: InteractiveWebGraph | null = null;
   const graphCanvas = document.getElementById('web-graph-canvas') as HTMLCanvasElement | null;
   if (graphCanvas) {
@@ -1167,46 +1295,44 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       siteMap,
       openInspector
     );
-    const btnAll = document.getElementById('graph-mode-all');
-    const btnBo = document.getElementById('graph-mode-bo');
-    const graphSearch = document.getElementById('graph-search') as HTMLInputElement | null;
 
-    btnAll?.addEventListener('click', () => {
-      btnAll.setAttribute('aria-pressed', 'true');
-      btnBo?.setAttribute('aria-pressed', 'false');
-      graphInstance?.setBoOnly(false);
-    });
-    btnBo?.addEventListener('click', () => {
-      btnBo.setAttribute('aria-pressed', 'true');
-      btnAll?.setAttribute('aria-pressed', 'false');
-      graphInstance?.setBoOnly(true);
-    });
+    const modeButtons: [string, GraphMode][] = [
+      ['graph-mode-subdomains', 'subdomains'],
+      ['graph-mode-bo', 'bo'],
+      ['graph-mode-all', 'all'],
+    ];
+    for (const [id, mode] of modeButtons) {
+      document.getElementById(id)?.addEventListener('click', () => {
+        for (const [otherId] of modeButtons) {
+          document.getElementById(otherId)?.setAttribute('aria-pressed', otherId === id ? 'true' : 'false');
+        }
+        graphInstance?.setMode(mode);
+      });
+    }
+
+    const graphSearch = document.getElementById('graph-search') as HTMLInputElement | null;
     graphSearch?.addEventListener('input', () => {
       graphInstance?.setSearch(graphSearch.value);
     });
   }
 
-  // 5. ARCHIVE & MONTHLY GROWTH VIEW
+  // 6. ARCHIVO
   function renderArchiveView(): void {
     const monthlyBox = document.getElementById('monthly-bars');
     if (monthlyBox) {
       monthlyBox.replaceChildren();
       const rows = payload.monthly_discovery || [];
-      if (!rows.length) {
-        monthlyBox.appendChild(el('p', 'empty-state', 'Aún no hay serie histórica mensual.'));
-      } else {
-        const maxM = Math.max(...rows.map((r) => r.new_domains), 1);
-        for (const r of rows) {
-          const row = el('div', 'bar-row');
-          const meta = el('div', 'bar-meta');
-          meta.append(el('span', 'mono', r.month), el('span', 'mono', `+${r.new_domains} dominios .bo`));
-          const track = el('div', 'bar-track');
-          const fill = el('div', 'bar-fill');
-          fill.style.width = `${Math.max(6, Math.round((r.new_domains / maxM) * 100))}%`;
-          track.appendChild(fill);
-          row.append(meta, track);
-          monthlyBox.appendChild(row);
-        }
+      const maxM = Math.max(...rows.map((r) => r.new_domains), 1);
+      for (const r of rows) {
+        const row = el('div', 'bar-row');
+        const meta = el('div', 'bar-meta');
+        meta.append(el('span', 'mono', r.month), el('span', 'mono', `+${r.new_domains} sitios nuevos`));
+        const track = el('div', 'bar-track');
+        const fill = el('div', 'bar-fill');
+        fill.style.width = `${Math.max(6, Math.round((r.new_domains / maxM) * 100))}%`;
+        track.appendChild(fill);
+        row.append(meta, track);
+        monthlyBox.appendChild(row);
       }
     }
 
@@ -1216,7 +1342,7 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       const items = payload.recent_changes || [];
       if (!items.length) {
         const tr = el('tr');
-        const td = el('td', 'empty-state', 'Aún no se registran cambios o envíos automáticos a Internet Archive.');
+        const td = el('td', 'empty-state', 'Sin cambios registrados todavía.');
         td.colSpan = 6;
         tr.appendChild(td);
         changesBody.appendChild(tr);
@@ -1230,17 +1356,17 @@ export async function initObservatory(dataUrl: string): Promise<void> {
         const tdAr = el('td', '', fmtDate(s.last_archived_at));
         const tdRe = el('td');
         const tags = el('div', 'tag-list');
-        for (const r of s.last_archive_reasons) tags.appendChild(el('span', 'tag mono', r));
+        for (const r of s.last_archive_reasons) tags.appendChild(el('span', 'tag', r));
         if (!s.last_archive_reasons.length) tags.appendChild(el('span', 'kv-label', '—'));
         tdRe.appendChild(tags);
         const tdWb = el('td', 'mono');
         if (s.wb_latest_archive_url) {
-          tdWb.appendChild(safeLink(s.wb_latest_archive_url, `${s.wb_total_snapshots} capturas ↗`));
+          tdWb.appendChild(safeLink(s.wb_latest_archive_url, `${s.wb_total_snapshots} copias ↗`));
         } else {
           tdWb.textContent = String(s.wb_total_snapshots || 0);
         }
         const tdBtn = el('td');
-        const btn = el('button', 'btn', 'Capas →');
+        const btn = el('button', 'btn', 'Abrir');
         btn.type = 'button';
         btn.addEventListener('click', () => openInspector(s.domain));
         tdBtn.appendChild(btn);
@@ -1254,6 +1380,7 @@ export async function initObservatory(dataUrl: string): Promise<void> {
   renderDownIncidents();
   setupCatalogFilters();
   renderNetworkView();
+  renderSubdomainsView();
   renderTechView();
   renderArchiveView();
 
@@ -1263,7 +1390,7 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     }
   });
 
-  setupThemeSwitcher(() => {
+  setupThemeToggle(() => {
     requestAnimationFrame(() => graphInstance?.draw());
   });
 }

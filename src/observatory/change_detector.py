@@ -179,8 +179,34 @@ def update_domain_state(
     is_active = bool(obs.get("is_active", False))
     http_status = int(obs.get("http_status") or 0)
     considered_up = is_active and (http_status == 0 or http_status < 500)
+    prev_status = entry.get("status")
+
+    outages: list[dict[str, Any]] = [dict(o) for o in (entry.get("outage_history") or [])]
+
+    def _plain_outage_reason(code: int) -> str:
+        if code == 503:
+            return "Servidor sobrecargado o en mantenimiento"
+        if code == 502 or code == 504:
+            return "Fallo de enlace con el servidor de origen"
+        if code >= 500:
+            return "Error interno del servidor"
+        return "Sin respuesta de red"
 
     if considered_up:
+        # Close any currently open outage incident
+        if prev_status == "down" and outages and not outages[0].get("ended_at"):
+            start_iso = outages[0].get("started_at")
+            dur_min = 0
+            if start_iso:
+                try:
+                    dt0 = datetime.datetime.fromisoformat(str(start_iso).replace("Z", "+00:00"))
+                    if dt0.tzinfo is None:
+                        dt0 = dt0.replace(tzinfo=datetime.timezone.utc)
+                    dur_min = max(1, int(round((now - dt0).total_seconds() / 60.0)))
+                except ValueError:
+                    dur_min = 0
+            outages[0]["ended_at"] = now_iso
+            outages[0]["duration_minutes"] = dur_min
         entry["status"] = "up"
         entry["consecutive_failures"] = 0
         entry["down_since"] = None
@@ -190,6 +216,40 @@ def update_domain_state(
         entry["consecutive_failures"] = int(entry.get("consecutive_failures") or 0) + 1
         if not entry.get("down_since"):
             entry["down_since"] = now_iso
+        if not outages or outages[0].get("ended_at"):
+            outages.insert(
+                0,
+                {
+                    "started_at": entry["down_since"],
+                    "ended_at": None,
+                    "duration_minutes": None,
+                    "http_status": http_status,
+                    "reason": _plain_outage_reason(http_status),
+                },
+            )
+        else:
+            outages[0]["http_status"] = http_status
+            outages[0]["reason"] = _plain_outage_reason(http_status)
+
+    entry["outage_history"] = outages[:20]
+
+    # Rolling 30-day daily uptime summary
+    day_key = now.strftime("%Y-%m-%d")
+    history: list[dict[str, Any]] = [dict(h) for h in (entry.get("uptime_history") or [])]
+    if history and history[-1].get("date") == day_key:
+        bucket = history[-1]
+        bucket["checks"] = int(bucket.get("checks") or 0) + 1
+        bucket["failures"] = int(bucket.get("failures") or 0) + (0 if considered_up else 1)
+    else:
+        bucket = {"date": day_key, "checks": 1, "failures": 0 if considered_up else 1, "status": "up"}
+        history.append(bucket)
+    if bucket["failures"] == 0:
+        bucket["status"] = "up"
+    elif bucket["failures"] >= bucket["checks"]:
+        bucket["status"] = "down"
+    else:
+        bucket["status"] = "degraded"
+    entry["uptime_history"] = history[-30:]
 
     for key in (
         "http_status",
@@ -211,6 +271,7 @@ def update_domain_state(
         "ssl_issuer",
         "technologies",
         "external_domains",
+        "subdomains",
         "dns_has_spf",
         "dns_has_dmarc",
         "dns_has_caa",

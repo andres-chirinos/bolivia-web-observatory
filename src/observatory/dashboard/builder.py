@@ -144,6 +144,7 @@ def build_dashboard_payload(
                 "ssl_issuer": str(entry.get("ssl_issuer") or ""),
                 "technologies": techs,
                 "external_domains": ext_domains,
+                "subdomains": list(entry.get("subdomains") or []),
                 "dns_has_spf": bool(entry.get("dns_has_spf", False)),
                 "dns_has_dmarc": bool(entry.get("dns_has_dmarc", False)),
                 "dns_has_caa": bool(entry.get("dns_has_caa", False)),
@@ -158,11 +159,24 @@ def build_dashboard_payload(
                 "change_count": int(entry.get("change_count") or 0),
                 "last_archived_at": entry.get("last_archived_at"),
                 "last_archive_reasons": list(entry.get("last_archive_reasons") or []),
+                "uptime_history": list(entry.get("uptime_history") or []),
+                "outage_history": list(entry.get("outage_history") or []),
             }
         )
 
-    # Merge any warehouse web_graph_edges into the graph payload
+    site_by_domain = {s["domain"]: s for s in sites}
+
+    # Merge discovered subdomains from warehouse `domains` table and sibling entries
+    discovered_all: set[str] = set(site_by_domain.keys())
     if warehouse is not None:
+        try:
+            dom_rows = warehouse.query_dicts("SELECT DISTINCT domain FROM domains_catalog LIMIT 5000")
+            for row in dom_rows:
+                d = str(row.get("domain") or "").strip().lower()
+                if d:
+                    discovered_all.add(d)
+        except Exception:
+            pass
         try:
             wg_rows = warehouse.query_dicts(
                 "SELECT DISTINCT source_domain, target_domain FROM web_graph_edges LIMIT 2000"
@@ -175,7 +189,40 @@ def build_dashboard_payload(
         except Exception:
             pass
 
-    site_by_domain = {s["domain"]: s for s in sites}
+    subdomain_edges_set: set[tuple[str, str]] = set()
+    subdomain_node_ids: set[str] = set()
+    for s in sites:
+        parent = s["domain"]
+        existing_subs: dict[str, dict[str, Any]] = {}
+        for item in s["subdomains"]:
+            if isinstance(item, dict) and item.get("host"):
+                h = str(item["host"]).strip().lower()
+                existing_subs[h] = item
+            elif isinstance(item, str) and item.strip():
+                h = item.strip().lower()
+                existing_subs[h] = {"host": h, "role": "Subdominio", "status": "unknown", "connects_to": [parent]}
+        suffix = f".{parent}"
+        for cand in sorted(discovered_all):
+            if cand != parent and cand.endswith(suffix) and cand not in existing_subs:
+                sib = site_by_domain.get(cand)
+                existing_subs[cand] = {
+                    "host": cand,
+                    "role": "Subdominio detectado",
+                    "status": sib["status"] if sib else "up",
+                    "country": sib["country"] if sib else s["country"],
+                    "connects_to": [parent],
+                }
+        s["subdomains"] = list(existing_subs.values())[:25]
+        for sub in s["subdomains"]:
+            sh = str(sub.get("host") or "").strip().lower()
+            if sh and sh != parent:
+                subdomain_node_ids.add(sh)
+                subdomain_edges_set.add((parent, sh))
+                for target in sub.get("connects_to") or []:
+                    td = str(target).strip().lower()
+                    if td and td != sh and td != parent:
+                        graph_edges_set.add((sh, td))
+
     in_degree: collections.Counter[str] = collections.Counter()
     out_degree: collections.Counter[str] = collections.Counter()
     edges_list: list[dict[str, Any]] = []
@@ -187,20 +234,43 @@ def build_dashboard_payload(
                 "source": src,
                 "target": dst,
                 "internal_bo": dst.endswith(".bo"),
+                "relation": "link",
+            }
+        )
+    for parent, sub in sorted(subdomain_edges_set):
+        out_degree[parent] += 1
+        in_degree[sub] += 1
+        edges_list.append(
+            {
+                "source": parent,
+                "target": sub,
+                "internal_bo": True,
+                "relation": "subdomain",
             }
         )
 
-    node_ids = set(site_by_domain.keys()) | {e["source"] for e in edges_list} | {e["target"] for e in edges_list}
+    node_ids = (
+        set(site_by_domain.keys())
+        | subdomain_node_ids
+        | {e["source"] for e in edges_list}
+        | {e["target"] for e in edges_list}
+    )
     nodes_list: list[dict[str, Any]] = []
     for nid in sorted(node_ids):
         site_info = site_by_domain.get(nid)
+        is_sub = nid in subdomain_node_ids and site_info is None
         nodes_list.append(
             {
                 "id": nid,
                 "is_monitored": site_info is not None,
                 "is_bo": nid.endswith(".bo"),
-                "sector": site_info["sector"] if site_info else ("Externo (.bo)" if nid.endswith(".bo") else "Terceros / CDN"),
-                "status": site_info["status"] if site_info else "external",
+                "is_subdomain": is_sub,
+                "sector": (
+                    site_info["sector"]
+                    if site_info
+                    else ("Subdominio .bo" if is_sub else ("Externo (.bo)" if nid.endswith(".bo") else "Terceros"))
+                ),
+                "status": site_info["status"] if site_info else ("subdomain" if is_sub else "external"),
                 "in_degree": in_degree[nid],
                 "out_degree": out_degree[nid],
             }

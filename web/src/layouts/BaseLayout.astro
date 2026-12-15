@@ -8,13 +8,13 @@ interface Props {
 }
 
 const {
-  title = 'Observatorio de la Web Boliviana (.bo) — Estado, Capas OSI y Grafo Web',
-  description = 'Dashboard interactivo del ecosistema web boliviano (.bo): disponibilidad en vivo, rutas de red y soberanía de alojamiento (modelo OSI/TCP-IP), tecnologías, grafo de enlaces y preservación en Internet Archive.',
+  title = 'Observatorio — La web boliviana (.bo)',
+  description = 'Estado en vivo, historial de caídas, subdominios, recorrido de red, herramientas y conexiones de los sitios web de Bolivia (.bo).',
 } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -31,9 +31,7 @@ const {
       (function () {
         try {
           const saved = localStorage.getItem('bwo-theme');
-          if (saved === 'light' || saved === 'dark') {
-            document.documentElement.setAttribute('data-theme', saved);
-          }
+          document.documentElement.setAttribute('data-theme', saved === 'dark' ? 'dark' : 'light');
         } catch {}
       })();
     </script>

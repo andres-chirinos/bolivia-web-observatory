@@ -953,3 +953,190 @@ dialog::backdrop {
   color: var(--ink-muted);
   font-size: 0.85rem;
 }
+
+.theme-toggle {
+  border-radius: 999px;
+  padding: 0.34rem 0.78rem;
+  font-size: 0.78rem;
+}
+
+/* 30-day uptime sparkbar */
+.uptime-strip {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 18px;
+}
+
+.uptime-strip-lg {
+  display: grid;
+  grid-template-columns: repeat(30, minmax(0, 1fr));
+  gap: 3px;
+  height: 28px;
+  width: 100%;
+}
+
+.uptime-tick {
+  width: 4px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ok);
+  opacity: 0.88;
+}
+
+.uptime-strip-lg .uptime-tick {
+  width: 100%;
+  border-radius: 3px;
+}
+
+.uptime-tick[data-state="degraded"] {
+  background: var(--warn);
+}
+
+.uptime-tick[data-state="down"] {
+  background: var(--danger);
+}
+
+.uptime-legend {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--ink-subtle);
+  margin-top: 0.3rem;
+}
+
+/* Outage History Timeline */
+.outage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.outage-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.outage-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.outage-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-top: 0.36rem;
+  flex: none;
+  background: var(--warn);
+}
+
+.outage-dot[data-active="true"] {
+  background: var(--danger);
+}
+
+.outage-reason {
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.outage-meta {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+/* Subdomain Explorer Tree */
+.subdomain-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 1rem;
+}
+
+.subdomain-domain-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  padding: 1.05rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.subdomain-parent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.subdomain-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--border);
+}
+
+.sub-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.sub-branch-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sub-branch-host {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.sub-branch-meta {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+.sub-connections {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.sub-conn-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sub-conn-pill:hover {
+  background: var(--surface-hover);
+}
+
