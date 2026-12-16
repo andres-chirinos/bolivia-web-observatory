@@ -30,9 +30,9 @@ archiving_policy:
   archive_on_content_change: true   # Archivar si cambia el fingerprint estructural del sitio
   archive_on_tech_change: true      # Archivar si cambia el stack tecnológico detectado
   min_days_between_saves: 7         # Cooldown mínimo (días) entre archivados del mismo dominio
-  max_saves_per_run: 50             # Tope de envíos por corrida de GitHub Actions (respeta rate-limits)
+  max_saves_per_run: 10             # Tope de envíos por corrida de GitHub Actions (respeta rate-limits)
   save_to_wayback: true             # Enviar a Wayback Machine Save Page Now
-  save_local_warc: true             # Generar también .warc.gz en vault/ (para sincronizar vía rclone)
+  save_local_warc: true             # Generar también .warc.gz en vault/ (cuando rclone o corrida local está activa)
   warc_engine: "wget"               # "wget" (liviano) o "browser" (Playwright SPA)
   warc_depth: 1
 

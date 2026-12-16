@@ -216,6 +216,37 @@ def test_outage_history_lifecycle_and_subdomain_grouping(tmp_path):
     )
 
 
+def test_cli_build_dashboard_astro_data_out_and_policy_flags(tmp_path):
+    from observatory.change_detector import save_site_state, update_domain_state
+    from observatory.cli import build_parser, main
+
+    sf = tmp_path / "site_state.json"
+    out_dir = tmp_path / "dash"
+    astro_json = tmp_path / "web" / "public" / "data" / "observatory.json"
+    st = update_domain_state(None, {"is_active": True, "http_status": 200, "title": "AGETIC"})
+    save_site_state(sf, {"agetic.gob.bo": st})
+
+    rc = main(
+        [
+            "build-dashboard",
+            "--state-file",
+            str(sf),
+            "--out-dir",
+            str(out_dir),
+            "--astro-data-out",
+            str(astro_json),
+        ]
+    )
+    assert rc == 0
+    assert astro_json.is_file()
+    payload = json.loads(astro_json.read_text(encoding="utf-8"))
+    assert payload["summary"]["total_sites"] == 1
+
+    parsed = build_parser().parse_args(["monitor-and-archive", "--no-local-warc", "--max-saves", "5"])
+    assert parsed.no_local_warc is True
+    assert parsed.max_saves == 5
+
+
 def test_observatory_is_itself_a_valid_odkn_v04_bundle():
     proc = subprocess.run(
         ["odkn", "validate", str(OBS_ROOT), "--strict", "--json"],

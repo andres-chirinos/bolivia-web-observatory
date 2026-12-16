@@ -73,6 +73,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ma.add_argument("--seeds", nargs="+", default=None)
     p_ma.add_argument("--workers", type=int, default=None)
     p_ma.add_argument("--state-file", default=None)
+    p_ma.add_argument("--no-local-warc", action="store_true", help="Desactiva captura WARC local en esta corrida")
+    p_ma.add_argument("--max-saves", type=int, default=None, help="Override del tope de archivados por corrida")
 
     # profile
     p_prof = sub.add_parser("profile", help="Perfila stack (tech-detect), metadatos/grafo, dns-sec y wayback-cdx")
@@ -94,6 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dash = sub.add_parser("build-dashboard", help="Genera dashboard estático HTML/CSS/JS + data.json para GitHub Pages")
     p_dash.add_argument("--state-file", default=None)
     p_dash.add_argument("--out-dir", default=None)
+    p_dash.add_argument("--astro-data-out", default=None, help="Escribe también el payload JSON para el dashboard Astro")
 
     # indicators
     p_ind = sub.add_parser("indicators", help="Calcula indicadores agregados DuckDB (TLP:CLEAR)")
@@ -154,15 +157,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "monitor-and-archive":
+        from dataclasses import replace
+
         domains = _resolve_domains(args, warehouse)
         sf = Path(args.state_file) if args.state_file else cfg.state_file
+        policy = cfg.archiving_policy
+        if getattr(args, "no_local_warc", False):
+            policy = replace(policy, save_local_warc=False)
+        if getattr(args, "max_saves", None) is not None:
+            policy = replace(policy, max_saves_per_run=args.max_saves)
         res = run_monitor_and_conditional_archive(
             runner,
             warehouse,
             vault,
             domains=domains,
             state_file=sf,
-            policy=cfg.archiving_policy,
+            policy=policy,
             max_workers=args.workers or cfg.max_workers,
         )
         print(json.dumps(res, indent=2))

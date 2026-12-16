@@ -97,22 +97,24 @@ def run_monitor_and_conditional_archive(
     # Cap saves per run to respect Wayback Machine SPN rate limits
     archived_domains: list[dict[str, Any]] = []
     capped = to_archive[: max(0, policy.max_saves_per_run)]
-    for host, reasons in capped:
-        arch_stats = run_archive(
-            runner,
-            warehouse,
-            vault,
-            domains=[host],
-            engine=policy.warc_engine,
-            depth=policy.warc_depth,
-            include_snapshot=False,
-            submit_wayback=policy.save_to_wayback,
-        )
-        if arch_stats["warcs_archived"] > 0 or arch_stats["wayback_submitted"] > 0:
-            state[host]["last_archived_at"] = now.isoformat()
-            state[host]["last_archive_reasons"] = reasons
-            state[host]["archive_runs_count"] = int(state[host].get("archive_runs_count") or 0) + 1
-            archived_domains.append({"domain": host, "reasons": reasons, **arch_stats})
+    if policy.save_local_warc or policy.save_to_wayback:
+        for host, reasons in capped:
+            arch_stats = run_archive(
+                runner,
+                warehouse,
+                vault,
+                domains=[host],
+                engine=policy.warc_engine,
+                depth=policy.warc_depth,
+                include_snapshot=False,
+                submit_wayback=policy.save_to_wayback,
+                save_warc=policy.save_local_warc,
+            )
+            if arch_stats["warcs_archived"] > 0 or arch_stats["wayback_submitted"] > 0:
+                state[host]["last_archived_at"] = now.isoformat()
+                state[host]["last_archive_reasons"] = reasons
+                state[host]["archive_runs_count"] = int(state[host].get("archive_runs_count") or 0) + 1
+                archived_domains.append({"domain": host, "reasons": reasons, **arch_stats})
 
     save_site_state(state_file, state)
 

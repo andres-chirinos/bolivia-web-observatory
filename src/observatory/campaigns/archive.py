@@ -22,6 +22,8 @@ def run_archive(
     depth: int = 1,
     include_snapshot: bool = False,
     submit_wayback: bool = False,
+    save_warc: bool = True,
+    warc_timeout: int = 90,
 ) -> dict[str, int]:
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     warc_rows: list[dict[str, Any]] = []
@@ -35,75 +37,76 @@ def run_archive(
             url = host if host.startswith(("http://", "https://")) else f"https://{host}"
 
             # 1. WARC capture (wget lightweight or Playwright JS/SPA)
-            try:
-                if engine == "browser":
-                    rows = runner.run_csv(
-                        "datasets/warc-browser",
-                        {"target": url, "depth": str(depth)},
-                        extra_flags_before_dd=["--out-dir", str(tmp_path / "warc-browser")],
-                        timeout=300,
-                    )
-                    if rows and rows[0].get("ok") == "True" and rows[0].get("wb_warc_path"):
-                        r = rows[0]
-                        v_warc = vault.ingest(
-                            Path(r["wb_warc_path"]),
-                            expected_sha256=r.get("wb_warc_sha256") or None,
-                            suffix=".warc.gz",
-                            move=True,
+            if save_warc:
+                try:
+                    if engine == "browser":
+                        rows = runner.run_csv(
+                            "datasets/warc-browser",
+                            {"target": url, "depth": str(depth)},
+                            extra_flags_before_dd=["--out-dir", str(tmp_path / "warc-browser")],
+                            timeout=warc_timeout,
                         )
-                        cdx_rel = ""
-                        if r.get("wb_cdx_path") and Path(r["wb_cdx_path"]).is_file():
-                            v_cdx = vault.ingest(Path(r["wb_cdx_path"]), suffix=".cdx", move=True)
-                            cdx_rel = v_cdx["vault_rel_path"]
-                        warc_rows.append(
-                            {
-                                "archived_at": now_iso,
-                                "domain": host,
-                                "engine": "browser",
-                                "depth": depth,
-                                "warc_sha256": v_warc["sha256"],
-                                "warc_bytes": v_warc["bytes"],
-                                "vault_warc_rel": v_warc["vault_rel_path"],
-                                "vault_cdx_rel": cdx_rel,
-                                "pages_captured": int(r.get("wb_pages_captured") or 0),
-                                "resources_captured": int(r.get("wb_resources_captured") or 0),
-                            }
+                        if rows and rows[0].get("ok") == "True" and rows[0].get("wb_warc_path"):
+                            r = rows[0]
+                            v_warc = vault.ingest(
+                                Path(r["wb_warc_path"]),
+                                expected_sha256=r.get("wb_warc_sha256") or None,
+                                suffix=".warc.gz",
+                                move=True,
+                            )
+                            cdx_rel = ""
+                            if r.get("wb_cdx_path") and Path(r["wb_cdx_path"]).is_file():
+                                v_cdx = vault.ingest(Path(r["wb_cdx_path"]), suffix=".cdx", move=True)
+                                cdx_rel = v_cdx["vault_rel_path"]
+                            warc_rows.append(
+                                {
+                                    "archived_at": now_iso,
+                                    "domain": host,
+                                    "engine": "browser",
+                                    "depth": depth,
+                                    "warc_sha256": v_warc["sha256"],
+                                    "warc_bytes": v_warc["bytes"],
+                                    "vault_warc_rel": v_warc["vault_rel_path"],
+                                    "vault_cdx_rel": cdx_rel,
+                                    "pages_captured": int(r.get("wb_pages_captured") or 0),
+                                    "resources_captured": int(r.get("wb_resources_captured") or 0),
+                                }
+                            )
+                    else:
+                        rows = runner.run_csv(
+                            "datasets/warc-crawl",
+                            {"target": url, "depth": str(depth)},
+                            extra_flags_before_dd=["--out-dir", str(tmp_path / "warc-wget")],
+                            timeout=warc_timeout,
                         )
-                else:
-                    rows = runner.run_csv(
-                        "datasets/warc-crawl",
-                        {"target": url, "depth": str(depth)},
-                        extra_flags_before_dd=["--out-dir", str(tmp_path / "warc-wget")],
-                        timeout=300,
-                    )
-                    if rows and rows[0].get("ok") == "True" and rows[0].get("warc_path"):
-                        r = rows[0]
-                        v_warc = vault.ingest(
-                            Path(r["warc_path"]),
-                            expected_sha256=r.get("warc_sha256") or None,
-                            suffix=".warc.gz",
-                            move=True,
-                        )
-                        cdx_rel = ""
-                        if r.get("warc_cdx_path") and Path(r["warc_cdx_path"]).is_file():
-                            v_cdx = vault.ingest(Path(r["warc_cdx_path"]), suffix=".cdx", move=True)
-                            cdx_rel = v_cdx["vault_rel_path"]
-                        warc_rows.append(
-                            {
-                                "archived_at": now_iso,
-                                "domain": host,
-                                "engine": "wget",
-                                "depth": depth,
-                                "warc_sha256": v_warc["sha256"],
-                                "warc_bytes": v_warc["bytes"],
-                                "vault_warc_rel": v_warc["vault_rel_path"],
-                                "vault_cdx_rel": cdx_rel,
-                                "pages_captured": int(r.get("warc_pages_captured") or 0),
-                                "resources_captured": int(r.get("warc_pages_captured") or 0),
-                            }
-                        )
-            except Exception:
-                pass
+                        if rows and rows[0].get("ok") == "True" and rows[0].get("warc_path"):
+                            r = rows[0]
+                            v_warc = vault.ingest(
+                                Path(r["warc_path"]),
+                                expected_sha256=r.get("warc_sha256") or None,
+                                suffix=".warc.gz",
+                                move=True,
+                            )
+                            cdx_rel = ""
+                            if r.get("warc_cdx_path") and Path(r["warc_cdx_path"]).is_file():
+                                v_cdx = vault.ingest(Path(r["warc_cdx_path"]), suffix=".cdx", move=True)
+                                cdx_rel = v_cdx["vault_rel_path"]
+                            warc_rows.append(
+                                {
+                                    "archived_at": now_iso,
+                                    "domain": host,
+                                    "engine": "wget",
+                                    "depth": depth,
+                                    "warc_sha256": v_warc["sha256"],
+                                    "warc_bytes": v_warc["bytes"],
+                                    "vault_warc_rel": v_warc["vault_rel_path"],
+                                    "vault_cdx_rel": cdx_rel,
+                                    "pages_captured": int(r.get("warc_pages_captured") or 0),
+                                    "resources_captured": int(r.get("warc_pages_captured") or 0),
+                                }
+                            )
+                except Exception:
+                    pass
 
             # 2. Optional Playwright visual snapshot + third-party dependency capture
             if include_snapshot:
@@ -148,7 +151,7 @@ def run_archive(
                             "IA_ACCESS_KEY": os.environ["IA_ACCESS_KEY"],
                             "IA_SECRET_KEY": os.environ["IA_SECRET_KEY"],
                         }
-                    rows = runner.run_csv("datasets/wayback-save", {"target": url}, extra_env=ia_env, timeout=60)
+                    rows = runner.run_csv("datasets/wayback-save", {"target": url}, extra_env=ia_env, timeout=30)
                     if rows:
                         wb_rows.append({"submitted_at": now_iso, "domain": host, **rows[0]})
                 except Exception:

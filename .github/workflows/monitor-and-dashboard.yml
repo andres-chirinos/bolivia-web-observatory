@@ -17,6 +17,7 @@ concurrency:
 jobs:
   monitor-and-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout observatory
         uses: actions/checkout@v4
@@ -55,10 +56,22 @@ jobs:
         env:
           IA_ACCESS_KEY: ${{ secrets.IA_ACCESS_KEY }}
           IA_SECRET_KEY: ${{ secrets.IA_SECRET_KEY }}
+          RCLONE_CONFIG_DATA: ${{ secrets.RCLONE_CONFIG_DATA }}
         run: |
+          EXTRA_ARGS=""
+          if [ -z "$RCLONE_CONFIG_DATA" ]; then
+            EXTRA_ARGS="--no-local-warc --max-saves 8"
+          fi
           observatory-cli monitor-and-archive \
             --seeds seeds/gob_bo.txt seeds/edu_bo.txt seeds/medios_bo.txt seeds/discovered_bo.txt \
+            $EXTRA_ARGS \
             | tee /tmp/monitor-summary.json
+
+      - name: Profile technologies, external links, DNS hygiene & Wayback coverage
+        run: |
+          observatory-cli profile \
+            --seeds seeds/gob_bo.txt seeds/edu_bo.txt seeds/medios_bo.txt seeds/discovered_bo.txt \
+            --workers 10
 
       - name: Export observatory JSON payload for Astro dashboard
         run: |
