@@ -14,6 +14,13 @@ paths:
   exports_dir: "exports"
   state_file: "state/site_state.json"
   dashboard_dir: "dashboard"
+  whitelist_file: "config/whitelist.yaml"
+
+host_resolution:
+  # Comodines de subdominio probados en orden cuando el dominio base no responde o no tiene registro A
+  fallback_prefixes: ["", "www.", "web.", "portal.", "inicio."]
+  # Permite fallback a http:// si https:// no responde en ninguno de los hosts candidatos
+  allow_http_fallback: true
 
 execution:
   max_workers: 10

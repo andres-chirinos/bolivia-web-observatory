@@ -13,7 +13,7 @@ from observatory.campaigns.discover import run_discovery
 from observatory.campaigns.monitor import run_monitor
 from observatory.campaigns.web_profile import run_web_profile
 from observatory.campaigns.whois_refresh import run_whois_refresh
-from observatory.config import load_config, load_seed_lines
+from observatory.config import WhitelistConfig, load_config, load_seed_lines, load_whitelist
 from observatory.dashboard.builder import build_dashboard
 from observatory.exporters.public_bundle import (
     export_public_snapshot,
@@ -26,14 +26,22 @@ from observatory.odkn_runner import ODKNToolRunner
 from observatory.storage import ContentVault, Warehouse
 
 
-def _resolve_domains(args: argparse.Namespace, warehouse: Warehouse) -> list[str]:
+def _resolve_domains(
+    args: argparse.Namespace,
+    warehouse: Warehouse,
+    whitelist: WhitelistConfig | None = None,
+) -> list[str]:
     domains: list[str] = []
     if getattr(args, "domain", None):
         domains.extend(args.domain)
     if getattr(args, "seeds", None):
         domains.extend(load_seed_lines([Path(p) for p in args.seeds]))
+        if whitelist is not None:
+            domains.extend(whitelist.all_domains())
     if not domains:
         domains = warehouse.list_known_domains()
+        if whitelist is not None:
+            domains.extend(whitelist.all_domains())
     return sorted({d.strip().lower() for d in domains if d.strip()})
 
 
@@ -44,6 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--config", default=None, help="Ruta a config/campaigns.yaml")
     parser.add_argument("--bundle", default=None, help="Override ruta al bundle ODKN crtsh_scanner")
+    parser.add_argument("--whitelist", default=None, help="Override ruta a config/whitelist.yaml")
     sub = parser.add_subparsers(dest="command", required=True)
 
     # discover
@@ -124,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cfg = load_config(Path(args.config) if args.config else None)
+    wl_path = Path(args.whitelist).resolve() if args.whitelist else cfg.whitelist_file
+    whitelist = load_whitelist(wl_path)
     bundle_path = Path(args.bundle).resolve() if args.bundle else cfg.bundle_path
 
     warehouse = Warehouse(cfg.warehouse_dir)
@@ -145,21 +156,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "whois-refresh":
-        domains = _resolve_domains(args, warehouse)
+        domains = _resolve_domains(args, warehouse, whitelist)
         res = run_whois_refresh(runner, warehouse, domains=domains)
         print(json.dumps(res, indent=2))
         return 0
 
     if args.command == "monitor":
-        domains = _resolve_domains(args, warehouse)
-        res = run_monitor(runner, warehouse, domains=domains, max_workers=args.workers or cfg.max_workers)
+        domains = _resolve_domains(args, warehouse, whitelist)
+        res = run_monitor(
+            runner,
+            warehouse,
+            domains=domains,
+            max_workers=args.workers or cfg.max_workers,
+            whitelist=whitelist,
+            host_resolution=cfg.host_resolution,
+        )
         print(json.dumps(res, indent=2))
         return 0
 
     if args.command == "monitor-and-archive":
         from dataclasses import replace
 
-        domains = _resolve_domains(args, warehouse)
+        domains = _resolve_domains(args, warehouse, whitelist)
         sf = Path(args.state_file) if args.state_file else cfg.state_file
         policy = cfg.archiving_policy
         if getattr(args, "no_local_warc", False):
@@ -174,12 +192,14 @@ def main(argv: list[str] | None = None) -> int:
             state_file=sf,
             policy=policy,
             max_workers=args.workers or cfg.max_workers,
+            whitelist=whitelist,
+            host_resolution=cfg.host_resolution,
         )
         print(json.dumps(res, indent=2))
         return 0
 
     if args.command == "profile":
-        domains = _resolve_domains(args, warehouse)
+        domains = _resolve_domains(args, warehouse, whitelist)
         sf = Path(args.state_file) if args.state_file else cfg.state_file
         res = run_web_profile(
             runner,
@@ -187,12 +207,13 @@ def main(argv: list[str] | None = None) -> int:
             domains=domains,
             max_workers=args.workers or cfg.max_workers,
             state_file=sf,
+            whitelist=whitelist,
         )
         print(json.dumps(res, indent=2))
         return 0
 
     if args.command == "archive":
-        domains = _resolve_domains(args, warehouse)
+        domains = _resolve_domains(args, warehouse, whitelist)
         res = run_archive(
             runner,
             warehouse,
@@ -209,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "build-dashboard":
         sf = Path(args.state_file) if args.state_file else cfg.state_file
         out_dir = Path(args.out_dir) if args.out_dir else cfg.dashboard_dir
-        payload = build_dashboard(sf, out_dir, warehouse=warehouse)
+        payload = build_dashboard(sf, out_dir, warehouse=warehouse, whitelist=whitelist)
         astro_out = None
         if args.astro_data_out:
             astro_path = Path(args.astro_data_out)

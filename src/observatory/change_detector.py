@@ -252,6 +252,7 @@ def update_domain_state(
     entry["uptime_history"] = history[-30:]
 
     for key in (
+        "resolved_host",
         "http_status",
         "final_url",
         "title",

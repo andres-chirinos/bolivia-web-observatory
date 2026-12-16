@@ -47,8 +47,22 @@ export interface OutageIncident {
   reason: string;
 }
 
+export interface CategorySummary {
+  id: string;
+  label: string;
+  description?: string;
+  count: number;
+  featured_count: number;
+}
+
 export interface SiteRecord {
   domain: string;
+  resolved_host?: string;
+  display_name?: string;
+  featured?: boolean;
+  priority?: number;
+  category_id?: string;
+  category_label?: string;
   parent_domain?: string;
   sector: string;
   status: 'up' | 'down' | 'unknown';
@@ -115,6 +129,7 @@ export interface ObservatoryPayload {
   is_sample?: boolean;
   summary: {
     total_sites: number;
+    featured_sites?: number;
     up_sites: number;
     down_sites: number;
     uptime_pct: number;
@@ -128,6 +143,7 @@ export interface ObservatoryPayload {
     graph_nodes: number;
     graph_edges: number;
   };
+  categories?: CategorySummary[];
   top_technologies: { name: string; count: number }[];
   sectors: { sector: string; count: number }[];
   countries: { country: string; count: number; is_bolivia: boolean }[];

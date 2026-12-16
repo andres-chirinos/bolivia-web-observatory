@@ -49,10 +49,12 @@ const dataUrl = `${base}data/observatory.json`;
           <div class="card-header">
             <div>
               <h2 id="catalog-heading" class="card-title">Sitios</h2>
-              <p class="card-desc">Listado general de disponibilidad. Toca cualquier fila para ver sus caídas recientes, subdominios y recorrido.</p>
+              <p class="card-desc">Los portales prioritarios aparecen primero. Filtra por categoría o toca cualquier fila para abrir su ficha.</p>
             </div>
             <span id="catalog-count" class="badge badge-neutral">0 sitios</span>
           </div>
+
+          <div id="category-chips" class="category-chips-bar" role="group" aria-label="Categorías de portales"></div>
 
           <form class="filters-bar" onsubmit="return false;">
             <label class="field">

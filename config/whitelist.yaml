@@ -1,0 +1,219 @@
+# Lista curada (whitelist) de portales prioritarios de la Web Boliviana (.bo).
+#
+# Aunque el observatorio monitorea y descubre todo el ecosistema .bo, los
+# portales listados aquí:
+#   1. Aparecen primero en el dashboard y en la tabla de caídos (por `priority`).
+#   2. Se agrupan en categorías legibles (ej. "Servicios estatales") para filtrar
+#      rápidamente sin tecnicismos.
+#   3. Pueden declarar un `preferred_host` cuando el dominio base no aloja el
+#      portal principal (por ejemplo `www.ine.gob.bo` en lugar de `ine.gob.bo`,
+#      o `www.bcb.gob.bo` cuando el dominio raíz no responde).
+
+categories:
+  - id: "servicios_estatales"
+    label: "Servicios estatales"
+    description: "Portal central del Estado, trámites, impuestos, aduana, finanzas, salud y educación."
+    order: 1
+  - id: "gobiernos_locales"
+    label: "Municipios"
+    description: "Alcaldías, gobernaciones y portales ciudadanos locales."
+    order: 2
+  - id: "universidades"
+    label: "Universidades"
+    description: "Universidades públicas y privadas con plataformas académicas."
+    order: 3
+  - id: "medios"
+    label: "Medios"
+    description: "Prensa nacional, agencias informativas y radios digitales."
+    order: 4
+
+portals:
+  # --- Servicios estatales ---
+  - domain: "gob.bo"
+    name: "Portal del Estado Plurinacional"
+    category: "servicios_estatales"
+    preferred_host: "www.gob.bo"
+    priority: 1
+    featured: true
+
+  - domain: "agetic.gob.bo"
+    name: "AGETIC — Gobierno Electrónico"
+    category: "servicios_estatales"
+    priority: 2
+    featured: true
+
+  - domain: "impuestos.gob.bo"
+    name: "Servicio de Impuestos Nacionales (SIN)"
+    category: "servicios_estatales"
+    preferred_host: "www.impuestos.gob.bo"
+    priority: 3
+    featured: true
+
+  - domain: "aduana.gob.bo"
+    name: "Aduana Nacional de Bolivia"
+    category: "servicios_estatales"
+    preferred_host: "www.aduana.gob.bo"
+    priority: 4
+    featured: true
+
+  - domain: "bcb.gob.bo"
+    name: "Banco Central de Bolivia (BCB)"
+    category: "servicios_estatales"
+    preferred_host: "www.bcb.gob.bo"
+    priority: 5
+    featured: true
+
+  - domain: "ine.gob.bo"
+    name: "Instituto Nacional de Estadística (INE)"
+    category: "servicios_estatales"
+    preferred_host: "www.ine.gob.bo"
+    priority: 6
+    featured: true
+
+  - domain: "economiayfinanzas.gob.bo"
+    name: "Ministerio de Economía y Finanzas Públicas"
+    category: "servicios_estatales"
+    priority: 7
+    featured: true
+
+  - domain: "minsalud.gob.bo"
+    name: "Ministerio de Salud y Deportes"
+    category: "servicios_estatales"
+    priority: 8
+    featured: true
+
+  - domain: "minedu.gob.bo"
+    name: "Ministerio de Educación"
+    category: "servicios_estatales"
+    preferred_host: "www.minedu.gob.bo"
+    priority: 9
+    featured: true
+
+  # --- Municipios ---
+  - domain: "lapaz.bo"
+    name: "Alcaldía de La Paz (GAMLP)"
+    category: "gobiernos_locales"
+    preferred_host: "www.lapaz.bo"
+    priority: 15
+    featured: true
+
+  # --- Universidades ---
+  - domain: "umsa.bo"
+    name: "Universidad Mayor de San Andrés (UMSA)"
+    category: "universidades"
+    priority: 20
+    featured: true
+
+  - domain: "umss.edu.bo"
+    name: "Universidad Mayor de San Simón (UMSS)"
+    category: "universidades"
+    preferred_host: "www.umss.edu.bo"
+    priority: 21
+    featured: true
+
+  - domain: "uagrm.edu.bo"
+    name: "Universidad Autónoma Gabriel René Moreno (UAGRM)"
+    category: "universidades"
+    priority: 22
+    featured: true
+
+  - domain: "ucb.edu.bo"
+    name: "Universidad Católica Boliviana (UCB)"
+    category: "universidades"
+    preferred_host: "www.ucb.edu.bo"
+    priority: 23
+    featured: true
+
+  - domain: "usfx.bo"
+    name: "Universidad San Francisco Xavier (USFX)"
+    category: "universidades"
+    priority: 24
+    featured: true
+
+  - domain: "upb.edu"
+    name: "Universidad Privada Boliviana (UPB)"
+    category: "universidades"
+    preferred_host: "www.upb.edu"
+    priority: 25
+    featured: true
+
+  - domain: "emi.edu.bo"
+    name: "Escuela Militar de Ingeniería (EMI)"
+    category: "universidades"
+    preferred_host: "www.emi.edu.bo"
+    priority: 26
+    featured: true
+
+  - domain: "uto.edu.bo"
+    name: "Universidad Técnica de Oruro (UTO)"
+    category: "universidades"
+    preferred_host: "www.uto.edu.bo"
+    priority: 27
+    featured: true
+
+  - domain: "uajms.edu.bo"
+    name: "Universidad Autónoma Juan Misael Saracho (UAJMS)"
+    category: "universidades"
+    preferred_host: "www.uajms.edu.bo"
+    priority: 28
+    featured: true
+
+  - domain: "uatf.edu.bo"
+    name: "Universidad Autónoma Tomás Frías (UATF)"
+    category: "universidades"
+    preferred_host: "www.uatf.edu.bo"
+    priority: 29
+    featured: true
+
+  # --- Medios ---
+  - domain: "eldeber.com.bo"
+    name: "EL DEBER"
+    category: "medios"
+    priority: 40
+    featured: true
+
+  - domain: "lostiempos.com"
+    name: "Los Tiempos"
+    category: "medios"
+    preferred_host: "www.lostiempos.com"
+    priority: 41
+    featured: true
+
+  - domain: "la-razon.com"
+    name: "La Razón"
+    category: "medios"
+    priority: 42
+    featured: true
+
+  - domain: "opinion.com.bo"
+    name: "Opinión Bolivia"
+    category: "medios"
+    preferred_host: "www.opinion.com.bo"
+    priority: 43
+    featured: true
+
+  - domain: "correodelsur.com"
+    name: "Correo del Sur"
+    category: "medios"
+    priority: 44
+    featured: true
+
+  - domain: "erbol.com.bo"
+    name: "ERBOL"
+    category: "medios"
+    priority: 45
+    featured: true
+
+  - domain: "abi.bo"
+    name: "Agencia Boliviana de Información (ABI)"
+    category: "medios"
+    preferred_host: "www.abi.bo"
+    priority: 46
+    featured: true
+
+  - domain: "bolivia.com"
+    name: "Bolivia.com"
+    category: "medios"
+    preferred_host: "www.bolivia.com"
+    priority: 47
+    featured: true

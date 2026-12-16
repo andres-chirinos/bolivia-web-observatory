@@ -247,6 +247,65 @@ def test_cli_build_dashboard_astro_data_out_and_policy_flags(tmp_path):
     assert parsed.max_saves == 5
 
 
+def test_wildcard_prefix_fallback_and_whitelist_priority(tmp_path):
+    from observatory.campaigns.monitor import monitor_single_host
+    from observatory.change_detector import save_site_state, update_domain_state
+    from observatory.config import HostResolutionConfig, load_whitelist
+    from observatory.dashboard.builder import build_dashboard_payload
+
+    wl = load_whitelist(OBS_ROOT / "config" / "whitelist.yaml")
+    assert wl.get_portal("bcb.gob.bo") is not None
+    assert wl.get_portal("ine.gob.bo").preferred_host == "www.ine.gob.bo"
+
+    # Candidate ordering puts preferred_host first, then apex & wildcard prefixes without double prefixing
+    cands = wl.candidate_hosts("uajms.edu.bo", HostResolutionConfig())
+    assert cands[0] == "www.uajms.edu.bo"
+    assert "uajms.edu.bo" in cands and "web.uajms.edu.bo" in cands and "portal.uajms.edu.bo" in cands
+
+    # Generic domain with apex NXDOMAIN falls back to `web.` wildcard prefix
+    class FallbackRunner:
+        def run_csv(self, concept_id, params, **kw):
+            target = params.get("target", "")
+            if concept_id == "datasets/dnslookup":
+                if target == "web.ejemplo.bo":
+                    return [{"ok": "True", "raw_output": "190.10.20.30"}]
+                return [{"ok": "False", "raw_output": ""}]
+            if concept_id == "datasets/site-meta":
+                if target == "https://web.ejemplo.bo":
+                    return [{"ok": "True", "meta_http_status": "200", "meta_title": "Portal Ejemplo", "meta_server": "nginx", "meta_final_url": "https://web.ejemplo.bo/"}]
+                return [{"ok": "False"}]
+            if concept_id == "datasets/ipguide":
+                return [{"ok": "True", "ipg_location_country": "Bolivia", "ipg_network_autonomous_system_organization": "ENTEL"}]
+            if concept_id == "datasets/ping":
+                return [{"ok": "True", "ping_avg": "14.2"}]
+            if concept_id == "datasets/tls-audit":
+                return [{"ok": "True", "tls_cert_valid": "True", "tls_version": "TLSv1.3", "tls_issuer": "Let's Encrypt"}]
+            return []
+
+    m_row, _ = monitor_single_host(FallbackRunner(), "ejemplo.bo", whitelist=wl, host_resolution=HostResolutionConfig())
+    assert m_row["domain"] == "ejemplo.bo"
+    assert m_row["resolved_host"] == "web.ejemplo.bo"
+    assert m_row["is_active"] is True
+    assert m_row["http_status"] == 200
+
+    # Dashboard orders whitelisted portals first by priority and exposes categories
+    sf = tmp_path / "site_state.json"
+    st_gob = update_domain_state(None, {"is_active": True, "http_status": 200, "resolved_host": "www.gob.bo"})
+    st_misc = update_domain_state(None, {"is_active": True, "http_status": 200, "resolved_host": "web.ejemplo.bo"})
+    save_site_state(sf, {"ejemplo.bo": st_misc, "gob.bo": st_gob})
+
+    payload = build_dashboard_payload(sf, whitelist=wl)
+    assert payload["sites"][0]["domain"] == "gob.bo"
+    assert payload["sites"][0]["featured"] is True
+    assert payload["sites"][0]["category_id"] == "servicios_estatales"
+    assert payload["sites"][0]["display_name"] == "Portal del Estado Plurinacional"
+    assert payload["sites"][1]["domain"] == "ejemplo.bo"
+    assert payload["sites"][1]["featured"] is False
+    assert payload["sites"][1]["resolved_host"] == "web.ejemplo.bo"
+    assert payload["summary"]["featured_sites"] == 1
+    assert any(c["id"] == "servicios_estatales" for c in payload["categories"])
+
+
 def test_observatory_is_itself_a_valid_odkn_v04_bundle():
     proc = subprocess.run(
         ["odkn", "validate", str(OBS_ROOT), "--strict", "--json"],

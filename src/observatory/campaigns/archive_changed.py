@@ -28,6 +28,7 @@ from observatory.change_detector import (
     save_site_state,
     update_domain_state,
 )
+from observatory.config import HostResolutionConfig, WhitelistConfig
 from observatory.odkn_runner import ODKNToolRunner
 from observatory.storage import ContentVault, Warehouse
 
@@ -42,6 +43,8 @@ def run_monitor_and_conditional_archive(
     policy: ArchivingPolicy,
     max_workers: int = 10,
     now: datetime.datetime | None = None,
+    whitelist: WhitelistConfig | None = None,
+    host_resolution: HostResolutionConfig | None = None,
 ) -> dict[str, Any]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -53,7 +56,16 @@ def run_monitor_and_conditional_archive(
     to_archive: list[tuple[str, list[str]]] = []
 
     with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
-        futures = {pool.submit(monitor_single_host, runner, host): host for host in domains}
+        futures = {
+            pool.submit(
+                monitor_single_host,
+                runner,
+                host,
+                whitelist=whitelist,
+                host_resolution=host_resolution,
+            ): host
+            for host in domains
+        }
         for fut in as_completed(futures):
             host = futures[fut]
             try:
@@ -99,11 +111,12 @@ def run_monitor_and_conditional_archive(
     capped = to_archive[: max(0, policy.max_saves_per_run)]
     if policy.save_local_warc or policy.save_to_wayback:
         for host, reasons in capped:
+            archive_target = str(state[host].get("final_url") or state[host].get("resolved_host") or host)
             arch_stats = run_archive(
                 runner,
                 warehouse,
                 vault,
-                domains=[host],
+                domains=[archive_target],
                 engine=policy.warc_engine,
                 depth=policy.warc_depth,
                 include_snapshot=False,

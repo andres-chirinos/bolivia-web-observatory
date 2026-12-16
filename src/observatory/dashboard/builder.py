@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from observatory.change_detector import load_site_state
+from observatory.config import WhitelistConfig
 from observatory.storage import Warehouse
 
 
@@ -36,18 +37,34 @@ def _classify_sector(domain: str) -> str:
     return "Otros dominios"
 
 
+def _default_category(domain: str) -> tuple[str, str]:
+    d = domain.lower()
+    if d.endswith(".gob.bo"):
+        return "servicios_estatales", "Servicios estatales"
+    if d.endswith(".edu.bo"):
+        return "universidades", "Universidades"
+    return "otros", "Otros sitios"
+
+
 def build_dashboard_payload(
     state_file: Path,
     warehouse: Warehouse | None = None,
     *,
     now: datetime.datetime | None = None,
+    whitelist: WhitelistConfig | None = None,
 ) -> dict[str, Any]:
     now = now or datetime.datetime.now(datetime.timezone.utc)
     state = load_site_state(state_file)
+    wl = whitelist or WhitelistConfig()
 
     sites: list[dict[str, Any]] = []
     tech_counter: collections.Counter[str] = collections.Counter()
     sector_counter: collections.Counter[str] = collections.Counter()
+    category_counts: collections.Counter[str] = collections.Counter()
+    category_featured_counts: collections.Counter[str] = collections.Counter()
+    category_labels: dict[str, str] = {c.id: c.label for c in wl.categories}
+    category_descs: dict[str, str] = {c.id: c.description for c in wl.categories}
+    category_order: dict[str, int] = {c.id: c.order for c in wl.categories}
     monthly_discovery: collections.Counter[str] = collections.Counter()
     country_counter: collections.Counter[str] = collections.Counter()
     asn_meta: dict[str, dict[str, Any]] = {}
@@ -59,6 +76,7 @@ def build_dashboard_payload(
     archived_in_wayback = 0
     hosted_in_bolivia = 0
     changed_recently = 0
+    featured_count = 0
 
     for domain in sorted(state.keys()):
         entry = state[domain]
@@ -111,6 +129,24 @@ def build_dashboard_payload(
         sector = _classify_sector(domain)
         sector_counter[sector] += 1
 
+        portal = wl.get_portal(domain)
+        is_featured = bool(portal.featured) if portal else False
+        priority = portal.priority if portal else 9999
+        display_name = portal.name if portal else ""
+        if portal:
+            cat_id = portal.category
+            cat_obj = wl.get_category(cat_id)
+            cat_label = cat_obj.label if cat_obj else category_labels.get(cat_id, cat_id.replace("_", " ").title())
+        else:
+            cat_id, cat_label = _default_category(domain)
+        category_labels.setdefault(cat_id, cat_label)
+        category_counts[cat_id] += 1
+        if is_featured:
+            featured_count += 1
+            category_featured_counts[cat_id] += 1
+
+        resolved_host = str(entry.get("resolved_host") or (portal.preferred_host if portal and portal.preferred_host else "") or domain)
+
         first_seen = str(entry.get("first_seen_at") or "")
         if len(first_seen) >= 7:
             monthly_discovery[first_seen[:7]] += 1
@@ -122,11 +158,17 @@ def build_dashboard_payload(
         sites.append(
             {
                 "domain": domain,
+                "resolved_host": resolved_host,
+                "display_name": display_name,
+                "featured": is_featured,
+                "priority": priority,
+                "category_id": cat_id,
+                "category_label": cat_label,
                 "sector": sector,
                 "status": status,
                 "http_status": entry.get("http_status", 0),
                 "ping_ms": entry.get("ping_ms", -1),
-                "final_url": str(entry.get("final_url") or f"https://{domain}/"),
+                "final_url": str(entry.get("final_url") or f"https://{resolved_host}/"),
                 "title": str(entry.get("title") or ""),
                 "server": str(entry.get("server") or ""),
                 "ip": str(entry.get("ip") or ""),
@@ -164,6 +206,7 @@ def build_dashboard_payload(
             }
         )
 
+    sites.sort(key=lambda s: (0 if s["featured"] else 1, s["priority"], s["domain"]))
     site_by_domain = {s["domain"]: s for s in sites}
 
     # Merge discovered subdomains from warehouse `domains` table and sibling entries
@@ -298,13 +341,27 @@ def build_dashboard_payload(
 
     total = len(sites)
     down_sites = [s for s in sites if s["status"] == "down"]
-    down_sites.sort(key=lambda s: (-s["consecutive_failures"], s["domain"]))
+    down_sites.sort(key=lambda s: (0 if s["featured"] else 1, s["priority"], -s["consecutive_failures"], s["domain"]))
 
     recent_changes = [s for s in sites if s["last_changed_at"] or s["last_archived_at"]]
     recent_changes.sort(
         key=lambda s: str(s["last_archived_at"] or s["last_changed_at"] or ""),
         reverse=True,
     )
+
+    categories_series = [
+        {
+            "id": cid,
+            "label": category_labels.get(cid, cid.replace("_", " ").title()),
+            "description": category_descs.get(cid, ""),
+            "count": cnt,
+            "featured_count": category_featured_counts.get(cid, 0),
+        }
+        for cid, cnt in sorted(
+            category_counts.items(),
+            key=lambda kv: (category_order.get(kv[0], 999), -kv[1], kv[0]),
+        )
+    ]
 
     monthly_series = [{"month": m, "new_domains": c} for m, c in sorted(monthly_discovery.items())]
     countries_series = [
@@ -318,6 +375,7 @@ def build_dashboard_payload(
         "tlp": "TLP:CLEAR",
         "summary": {
             "total_sites": total,
+            "featured_sites": featured_count,
             "up_sites": up_count,
             "down_sites": down_count,
             "uptime_pct": round((up_count / total) * 100.0, 1) if total else 0.0,
@@ -331,6 +389,7 @@ def build_dashboard_payload(
             "graph_nodes": len(nodes_list),
             "graph_edges": len(edges_list),
         },
+        "categories": categories_series,
         "top_technologies": [{"name": k, "count": v} for k, v in tech_counter.most_common(15)],
         "sectors": [{"sector": k, "count": v} for k, v in sector_counter.most_common()],
         "countries": countries_series,
@@ -1068,11 +1127,12 @@ def build_dashboard(
     warehouse: Warehouse | None = None,
     *,
     now: datetime.datetime | None = None,
+    whitelist: WhitelistConfig | None = None,
 ) -> dict[str, Any]:
     dashboard_dir = Path(dashboard_dir).resolve()
     dashboard_dir.mkdir(parents=True, exist_ok=True)
 
-    payload = build_dashboard_payload(state_file, warehouse=warehouse, now=now)
+    payload = build_dashboard_payload(state_file, warehouse=warehouse, now=now, whitelist=whitelist)
     (dashboard_dir / "data.json").write_text(
         json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",

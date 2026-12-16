@@ -748,9 +748,10 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     if (!s || !dialog || !inspTitle || !inspSub || !inspBody) return;
 
     inspTitle.textContent = s.domain;
+    const readableName = s.display_name || s.title || s.sector;
     inspSub.textContent = s.parent_domain
-      ? `${s.title} · Subdominio de ${s.parent_domain}`
-      : s.title || s.sector;
+      ? `${readableName} · Subdominio de ${s.parent_domain}`
+      : readableName;
     inspBody.replaceChildren();
 
     const actions = el('div', 'tag-list');
@@ -763,8 +764,14 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     actions.append(
       el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status === 'up' ? 'Activo' : 'Caído'),
       el('span', s.is_hosted_in_bolivia ? 'badge badge-ok' : 'badge badge-info', s.is_hosted_in_bolivia ? 'Alojado en Bolivia' : `Alojado en ${s.country || 'Exterior'}`),
-      safeLink(s.final_url || `https://${s.domain}`, 'Abrir sitio ↗', 'btn')
+      safeLink(s.final_url || `https://${s.resolved_host || s.domain}`, 'Abrir sitio ↗', 'btn')
     );
+    if (s.category_label) {
+      actions.appendChild(el('span', 'badge badge-neutral', s.category_label));
+    }
+    if (s.resolved_host && s.resolved_host !== s.domain) {
+      actions.appendChild(el('span', 'badge badge-neutral mono', `vía ${s.resolved_host}`));
+    }
     if (s.wb_latest_archive_url) {
       actions.appendChild(safeLink(s.wb_latest_archive_url, 'Ver copia guardada ↗', 'btn'));
     }
@@ -875,14 +882,16 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     // 3. RECORRIDO (Where it lives & how traffic travels)
     inspBody.appendChild(
       renderSectionBox('Recorrido', 'Dónde está guardado el sitio y por qué redes pasa hasta llegar a ti.', (box) => {
-        box.appendChild(
-          buildKvGrid([
-            ['País', s.country || 'Desconocido'],
-            ['Proveedor', s.org || s.isp || '—'],
-            ['Dirección', s.ip || '—'],
-            ['Tiempo de respuesta', s.ping_ms >= 0 ? `${s.ping_ms} ms` : 'Sin respuesta'],
-          ])
-        );
+        const kvRows: [string, string][] = [
+          ['País', s.country || 'Desconocido'],
+          ['Proveedor', s.org || s.isp || '—'],
+          ['Dirección', s.ip || '—'],
+          ['Tiempo de respuesta', s.ping_ms >= 0 ? `${s.ping_ms} ms` : 'Sin respuesta'],
+        ];
+        if (s.resolved_host && s.resolved_host !== s.domain) {
+          kvRows.unshift(['Host web activo', s.resolved_host]);
+        }
+        box.appendChild(buildKvGrid(kvRows));
         renderHopList(box, defaultHopsForSite(s));
       })
     );
@@ -997,7 +1006,12 @@ export async function initObservatory(dataUrl: string): Promise<void> {
 
       const th = el('th');
       th.scope = 'row';
-      th.append(el('div', 'site-cell-domain mono', s.domain), el('div', 'site-cell-title', s.title || s.sector));
+      const domRow = el('div', 'site-domain-line');
+      domRow.appendChild(el('span', 'site-cell-domain mono', s.domain));
+      if (s.category_label) {
+        domRow.appendChild(el('span', 'site-cat-pill', s.category_label));
+      }
+      th.append(domRow, el('div', 'site-cell-title', s.display_name || s.title || s.sector));
 
       const tdReason = el('td', '', plainReason(s));
       const tdSince = el('td', '', fmtDate(s.down_since));
@@ -1021,6 +1035,7 @@ export async function initObservatory(dataUrl: string): Promise<void> {
   }
 
   function setupCatalogFilters(): void {
+    const chipsWrap = document.getElementById('category-chips');
     const searchEl = document.getElementById('search-input') as HTMLInputElement | null;
     const statusEl = document.getElementById('status-filter') as HTMLSelectElement | null;
     const sectorEl = document.getElementById('sector-filter') as HTMLSelectElement | null;
@@ -1028,6 +1043,41 @@ export async function initObservatory(dataUrl: string): Promise<void> {
     const countEl = document.getElementById('catalog-count');
     const tbody = document.getElementById('catalog-tbody');
     if (!searchEl || !statusEl || !sectorEl || !hostingEl || !tbody) return;
+
+    let activeCategory = 'all';
+
+    // Build category quick-filter chips (Todos, Destacados, Servicios estatales, Universidades, Medios, ...)
+    const featuredCount = payload.sites.filter((s) => s.featured).length;
+    const rawCats = payload.categories || [];
+    const chipDefs: { id: string; label: string; count: number }[] = [
+      { id: 'all', label: 'Todos', count: payload.sites.length },
+    ];
+    if (featuredCount > 0) {
+      chipDefs.push({ id: '__featured__', label: 'Destacados', count: featuredCount });
+    }
+    for (const c of rawCats) {
+      chipDefs.push({ id: c.id, label: c.label, count: c.count });
+    }
+
+    const chipButtons: HTMLButtonElement[] = [];
+    if (chipsWrap) {
+      chipsWrap.replaceChildren();
+      for (const ch of chipDefs) {
+        const b = el('button', 'btn btn-chip', `${ch.label} (${ch.count})`);
+        b.type = 'button';
+        b.dataset.catId = ch.id;
+        b.setAttribute('aria-pressed', ch.id === activeCategory ? 'true' : 'false');
+        b.addEventListener('click', () => {
+          activeCategory = ch.id;
+          for (const other of chipButtons) {
+            other.setAttribute('aria-pressed', other.dataset.catId === activeCategory ? 'true' : 'false');
+          }
+          renderRows();
+        });
+        chipButtons.push(b);
+        chipsWrap.appendChild(b);
+      }
+    }
 
     for (const sec of payload.sectors) {
       const opt = el('option', '', `${sec.sector} (${sec.count})`);
@@ -1043,9 +1093,13 @@ export async function initObservatory(dataUrl: string): Promise<void> {
       const hostMode = hostingEl.value;
 
       const filtered = payload.sites.filter((s) => {
+        if (activeCategory === '__featured__' && !s.featured) return false;
+        if (activeCategory !== 'all' && activeCategory !== '__featured__' && s.category_id !== activeCategory) {
+          return false;
+        }
         if (q) {
           const subStr = (s.subdomains || []).map((x) => x.host).join(' ');
-          const hay = `${s.domain} ${s.title} ${s.org} ${s.country} ${s.technologies.join(' ')} ${subStr}`.toLowerCase();
+          const hay = `${s.domain} ${s.resolved_host || ''} ${s.display_name || ''} ${s.category_label || ''} ${s.title} ${s.org} ${s.country} ${s.technologies.join(' ')} ${subStr}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         if (st === 'up' && s.status !== 'up') return false;
@@ -1056,6 +1110,17 @@ export async function initObservatory(dataUrl: string): Promise<void> {
         if (hostMode === 'bo' && !s.is_hosted_in_bolivia) return false;
         if (hostMode === 'ext' && s.is_hosted_in_bolivia) return false;
         return true;
+      });
+
+      // Keep featured/whitelisted portals first in priority order
+      filtered.sort((a, b) => {
+        const fa = a.featured ? 0 : 1;
+        const fb = b.featured ? 0 : 1;
+        if (fa !== fb) return fa - fb;
+        const pa = a.priority ?? 9999;
+        const pb = b.priority ?? 9999;
+        if (pa !== pb) return pa - pb;
+        return a.domain.localeCompare(b.domain);
       });
 
       if (countEl) countEl.textContent = `${filtered.length} sitio${filtered.length === 1 ? '' : 's'}`;
@@ -1080,7 +1145,15 @@ export async function initObservatory(dataUrl: string): Promise<void> {
 
         const th = el('th');
         th.scope = 'row';
-        th.append(el('div', 'site-cell-domain mono', s.domain), el('div', 'site-cell-title', s.title || s.sector));
+        const domLine = el('div', 'site-domain-line');
+        domLine.appendChild(el('span', 'site-cell-domain mono', s.domain));
+        if (s.category_label) {
+          domLine.appendChild(el('span', 'site-cat-pill', s.category_label));
+        }
+        if (s.resolved_host && s.resolved_host !== s.domain) {
+          domLine.appendChild(el('span', 'site-via-pill mono', `vía ${s.resolved_host}`));
+        }
+        th.append(domLine, el('div', 'site-cell-title', s.display_name || s.title || s.sector));
 
         const tdSt = el('td');
         tdSt.appendChild(el('span', s.status === 'up' ? 'badge badge-ok' : 'badge badge-danger', s.status === 'up' ? 'Activo' : 'Caído'));

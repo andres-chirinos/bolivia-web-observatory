@@ -6,12 +6,19 @@ import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
+from observatory.config import WhitelistConfig
 from observatory.odkn_runner import ODKNToolRunner
 from observatory.storage import Warehouse
 
 
-def _profile_single_host(runner: ODKNToolRunner, host: str) -> dict[str, list[dict[str, Any]]]:
+def _profile_single_host(
+    runner: ODKNToolRunner,
+    host: str,
+    *,
+    effective_host: str | None = None,
+) -> dict[str, list[dict[str, Any]]]:
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    probe_host = (effective_host or host).strip().lower()
     out: dict[str, list[dict[str, Any]]] = {
         "tech_stack": [],
         "site_meta": [],
@@ -22,7 +29,7 @@ def _profile_single_host(runner: ODKNToolRunner, host: str) -> dict[str, list[di
 
     # 1. Technology detection (Wappalyzer-style)
     try:
-        for r in runner.run_csv("datasets/tech-detect", {"target": f"https://{host}"}):
+        for r in runner.run_csv("datasets/tech-detect", {"target": f"https://{probe_host}"}):
             if r.get("ok") == "True" and r.get("tech_name"):
                 out["tech_stack"].append(
                     {
@@ -39,7 +46,7 @@ def _profile_single_host(runner: ODKNToolRunner, host: str) -> dict[str, list[di
 
     # 2. Site metadata + hyperlink graph edges
     try:
-        rows = runner.run_csv("datasets/site-meta", {"target": f"https://{host}"})
+        rows = runner.run_csv("datasets/site-meta", {"target": f"https://{probe_host}"})
         if rows and rows[0].get("ok") == "True":
             m = rows[0]
             out["site_meta"].append({"observed_at": now_iso, "domain": host, **m})
@@ -56,7 +63,7 @@ def _profile_single_host(runner: ODKNToolRunner, host: str) -> dict[str, list[di
     except Exception:
         pass
 
-    # 3. DNS security & email hygiene (SPF, DMARC, CAA, DNSSEC)
+    # 3. DNS security & email hygiene (SPF, DMARC, CAA, DNSSEC — always checked on canonical domain)
     try:
         rows = runner.run_csv("datasets/dns-sec", {"target": host})
         if rows and rows[0].get("ok") == "True":
@@ -64,9 +71,11 @@ def _profile_single_host(runner: ODKNToolRunner, host: str) -> dict[str, list[di
     except Exception:
         pass
 
-    # 4. Wayback Machine historical coverage (CDX read-only)
+    # 4. Wayback Machine historical coverage (CDX read-only — query canonical host or resolved host)
     try:
-        rows = runner.run_csv("datasets/wayback-cdx", {"target": host})
+        rows = runner.run_csv("datasets/wayback-cdx", {"target": probe_host})
+        if (not rows or rows[0].get("ok") != "True") and probe_host != host:
+            rows = runner.run_csv("datasets/wayback-cdx", {"target": host})
         if rows and rows[0].get("ok") == "True":
             out["wayback_cdx"].append({"observed_at": now_iso, "domain": host, **rows[0]})
     except Exception:
@@ -82,6 +91,7 @@ def run_web_profile(
     domains: list[str],
     max_workers: int = 8,
     state_file: Any = None,
+    whitelist: WhitelistConfig | None = None,
 ) -> dict[str, int]:
     from pathlib import Path
     from observatory.change_detector import (
@@ -100,8 +110,23 @@ def run_web_profile(
     }
     per_host: dict[str, dict[str, list[dict[str, Any]]]] = {}
 
+    existing_state = load_site_state(Path(state_file)) if state_file is not None else {}
+
+    def _effective_for(host: str) -> str:
+        prev_resolved = str((existing_state.get(host) or {}).get("resolved_host") or "").strip().lower()
+        if prev_resolved:
+            return prev_resolved
+        if whitelist is not None:
+            p = whitelist.get_portal(host)
+            if p and p.preferred_host:
+                return p.preferred_host
+        return host
+
     with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
-        futures = {pool.submit(_profile_single_host, runner, host): host for host in domains}
+        futures = {
+            pool.submit(_profile_single_host, runner, host, effective_host=_effective_for(host)): host
+            for host in domains
+        }
         for fut in as_completed(futures):
             host = futures[fut]
             try:
