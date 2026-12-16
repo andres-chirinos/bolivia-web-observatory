@@ -101,32 +101,48 @@ def run_discovery(
             if r.get("ok") == "True" and r.get("whois_dominio"):
                 _record(r["whois_dominio"], "whois_bo", kw)
 
-    # Subdomain enumeration via crt.sh (db with automatic fallback to web if db fails)
+    # Subdomain enumeration via crt.sh (db with error-only fallback to web, bounded concurrency)
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     primary_res = "crtsh-db-csv" if crtsh_source == "db" else "crtsh-web-csv"
     fallback_res = "crtsh-web-csv" if crtsh_source == "db" else "crtsh-db-csv"
+    seed_set = {d.strip().lower().lstrip("*.").rstrip(".") for d in seed_domains}
     base_roots = sorted(
         {
             d
-            for d in discovered
-            if d.count(".") <= 2 and d not in _PUBLIC_BO_ZONES
+            for d in seed_set
+            if _is_valid_hostname(d) and d.count(".") <= 2 and d not in _PUBLIC_BO_ZONES
         }
-    )
-    for root in base_roots:
-        rows: list[dict[str, str]] = []
+    )[:35]
+
+    def _query_crtsh(root: str) -> tuple[str, str, list[dict[str, str]]]:
         used_source = crtsh_source
+        errored = False
+        rows: list[dict[str, str]] = []
         try:
-            rows = runner.run_csv("datasets/crtsh", {"target": root}, resource_id=primary_res, timeout=45)
+            rows = runner.run_csv("datasets/crtsh", {"target": root}, resource_id=primary_res, timeout=30)
+            if rows and all(r.get("ok") == "False" for r in rows):
+                errored = True
         except Exception:
-            rows = []
-        if not rows:
+            errored = True
+        if errored:
             try:
-                rows = runner.run_csv("datasets/crtsh", {"target": root}, resource_id=fallback_res, timeout=45)
+                rows = runner.run_csv("datasets/crtsh", {"target": root}, resource_id=fallback_res, timeout=30)
                 used_source = "web" if crtsh_source == "db" else "db"
             except Exception:
                 rows = []
-        for r in rows:
-            if r.get("ok") == "True" and r.get("crt_subdomain"):
-                _record(r["crt_subdomain"], f"crtsh_{used_source}", root)
+        return root, used_source, rows
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = [pool.submit(_query_crtsh, root) for root in base_roots]
+        for fut in as_completed(futs):
+            try:
+                root, used_source, rows = fut.result()
+            except Exception:
+                continue
+            for r in rows:
+                if r.get("ok") == "True" and r.get("crt_subdomain"):
+                    _record(r["crt_subdomain"], f"crtsh_{used_source}", root)
 
     catalog_rows = list(discovered.values())
     warehouse.append_rows("domains_catalog", catalog_rows)
