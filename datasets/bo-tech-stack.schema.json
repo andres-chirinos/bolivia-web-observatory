@@ -1,0 +1,11 @@
+{
+  "$schema": "https://specs.frictionlessdata.io/schemas/table-schema.json",
+  "fields": [
+    { "name": "timestamp", "type": "datetime", "constraints": { "required": true } },
+    { "name": "domain", "type": "string", "constraints": { "required": true } },
+    { "name": "tech_name", "type": "string", "constraints": { "required": true } },
+    { "name": "tech_category", "type": "string", "constraints": { "required": true } },
+    { "name": "tech_version", "type": "string" },
+    { "name": "tech_evidence", "type": "string" }
+  ]
+}

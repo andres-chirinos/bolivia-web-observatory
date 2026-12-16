@@ -1,0 +1,23 @@
+{
+  "$schema": "https://specs.frictionlessdata.io/schemas/table-schema.json",
+  "fields": [
+    { "name": "timestamp", "type": "datetime", "constraints": { "required": true } },
+    { "name": "domain", "type": "string", "constraints": { "required": true } },
+    { "name": "is_active", "type": "boolean", "constraints": { "required": true } },
+    { "name": "ip", "type": "string" },
+    { "name": "cidr", "type": "string" },
+    { "name": "asn", "type": "string" },
+    { "name": "org", "type": "string" },
+    { "name": "country", "type": "string" },
+    { "name": "city", "type": "string" },
+    { "name": "ping_ms", "type": "number" },
+    { "name": "http_status", "type": "integer" },
+    { "name": "final_url", "type": "string" },
+    { "name": "server", "type": "string" },
+    { "name": "title", "type": "string" },
+    { "name": "tls_version", "type": "string" },
+    { "name": "tls_cert_valid", "type": "boolean" },
+    { "name": "ssl_expiry", "type": "string" },
+    { "name": "ssl_issuer", "type": "string" }
+  ]
+}

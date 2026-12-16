@@ -1,0 +1,71 @@
+/* Light theme by default — clean editorial minimalist palette */
+:root {
+  color-scheme: light;
+
+  --bg: #fafaf8;
+  --surface: #ffffff;
+  --surface-alt: #f3f2ee;
+  --surface-hover: #eae8e1;
+
+  --ink: #17191c;
+  --ink-muted: #5c6370;
+  --ink-subtle: #838b98;
+  --border: #e6e4dd;
+  --border-strong: #cfcdc3;
+
+  --accent: #0f766e;
+  --accent-soft: #eaf5f3;
+  --accent-ink: #0c5f59;
+  --on-accent: #ffffff;
+
+  --ok: #15803d;
+  --ok-soft: #ebf7ef;
+  --danger: #c81e1e;
+  --danger-soft: #fdf0f0;
+  --warn: #b45309;
+  --warn-soft: #fef6ea;
+  --info: #1d4ed8;
+  --info-soft: #edf2fe;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.04);
+  --shadow-drawer: -12px 0 36px rgb(15 23 42 / 0.14);
+
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Explicit dark theme activated by toggle button */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0e1116;
+  --surface: #151a22;
+  --surface-alt: #1c2330;
+  --surface-hover: #242d3d;
+
+  --ink: #eef1f6;
+  --ink-muted: #9aa5b6;
+  --ink-subtle: #7a869b;
+  --border: #252e3d;
+  --border-strong: #364359;
+
+  --accent: #2dd4bf;
+  --accent-soft: rgb(45 212 191 / 0.12);
+  --accent-ink: #5eead4;
+  --on-accent: #07201e;
+
+  --ok: #4ade80;
+  --ok-soft: rgb(74 222 128 / 0.12);
+  --danger: #f87171;
+  --danger-soft: rgb(248 113 113 / 0.14);
+  --warn: #fbbf24;
+  --warn-soft: rgb(251 191 36 / 0.13);
+  --info: #60a5fa;
+  --info-soft: rgb(96 165 250 / 0.13);
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-drawer: -16px 0 42px rgb(0 0 0 / 0.6);
+}

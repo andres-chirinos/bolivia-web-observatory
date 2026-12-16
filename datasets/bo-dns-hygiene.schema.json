@@ -1,0 +1,14 @@
+{
+  "$schema": "https://specs.frictionlessdata.io/schemas/table-schema.json",
+  "fields": [
+    { "name": "observed_at", "type": "datetime", "constraints": { "required": true } },
+    { "name": "domain", "type": "string", "constraints": { "required": true } },
+    { "name": "dns_has_spf", "type": "boolean" },
+    { "name": "dns_has_dmarc", "type": "boolean" },
+    { "name": "dns_dmarc_policy", "type": "string" },
+    { "name": "dns_has_caa", "type": "boolean" },
+    { "name": "dns_has_dnssec", "type": "boolean" },
+    { "name": "dns_mx_hosts", "type": "string" },
+    { "name": "dns_ns_hosts", "type": "string" }
+  ]
+}

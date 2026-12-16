@@ -1,4 +1,4 @@
-name: CI Tests
+name: CI — ODKN Validate & Tests
 
 on:
   push:
@@ -8,17 +8,16 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  validate-and-test:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout observatory
         uses: actions/checkout@v4
 
-      - name: Checkout producer ODKN bundle (crtsh_scanner)
-        uses: actions/checkout@v4
-        with:
-          repository: andres-chirinos/crtsh_scanner
-          path: ../crtsh_scanner
+      - name: Clone producer ODKN bundle (crtsh_scanner)
+        run: |
+          rm -rf ../crtsh_scanner
+          git clone --depth 1 https://github.com/andres-chirinos/crtsh_scanner.git ../crtsh_scanner
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -32,6 +31,28 @@ jobs:
           pip install --no-input "git+https://github.com/andres-chirinos/odkn.git#subdirectory=usecases/odkn/python"
           pip install --no-input -e ".[dev]"
 
+      - name: Validate observatory ODKN v0.4 bundle strictly
+        run: |
+          odkn validate . --strict --json
+
+      - name: Verify all 12 observatory ODKN concepts offline
+        run: |
+          odkn verify . --all --min-trust discovery --no-default-trust-config --json > /tmp/obs-verify.json
+          python -c "import json; rows = json.load(open('/tmp/obs-verify.json')); assert len(rows) == 12 and all(r['ok'] for r in rows), rows"
+
       - name: Run pytest
         run: |
           pytest -v
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build Astro dashboard
+        working-directory: web
+        run: |
+          npm ci
+          npm run build

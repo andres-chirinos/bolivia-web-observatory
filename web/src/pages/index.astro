@@ -1,0 +1,369 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Header from '../components/Header.astro';
+import TabNav from '../components/TabNav.astro';
+import SiteInspector from '../components/SiteInspector.astro';
+
+const base = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const dataUrl = `${base}data/observatory.json`;
+---
+
+<BaseLayout>
+  <Header baseUrl={base} />
+  <TabNav />
+
+  <main class="shell workspace" data-observatory-url={dataUrl}>
+    <!-- 1. ESTADO -->
+    <section role="tabpanel" aria-labelledby="tab-status" data-panel="status">
+      <div class="panel-body">
+        <div id="kpi-grid" class="kpi-grid" aria-label="Resumen general"></div>
+
+        <article id="incidents-card" class="card" aria-labelledby="incidents-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="incidents-heading" class="card-title">Caídos</h2>
+              <p class="card-desc">Sitios que no responden en este momento. Toca cualquiera para ver su historial de caídas o abrir una copia guardada.</p>
+            </div>
+            <span id="down-count-badge" class="badge badge-danger">0 caídos</span>
+          </div>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="incidents-heading">
+            <table class="data-table">
+              <caption class="sr-only">Sitios caídos actualmente</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Sitio</th>
+                  <th scope="col">Motivo</th>
+                  <th scope="col">Desde</th>
+                  <th scope="col">Copia</th>
+                  <th scope="col">Detalle</th>
+                </tr>
+              </thead>
+              <tbody id="down-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card" aria-labelledby="catalog-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="catalog-heading" class="card-title">Sitios</h2>
+              <p class="card-desc">Listado general de disponibilidad. Toca cualquier fila para ver sus caídas recientes, subdominios y recorrido.</p>
+            </div>
+            <span id="catalog-count" class="badge badge-neutral">0 sitios</span>
+          </div>
+
+          <form class="filters-bar" onsubmit="return false;">
+            <label class="field">
+              <span>Buscar</span>
+              <input id="search-input" type="search" placeholder="Nombre, proveedor o herramienta…" />
+            </label>
+            <label class="field">
+              <span>Estado</span>
+              <select id="status-filter">
+                <option value="all">Todos</option>
+                <option value="down">Caídos</option>
+                <option value="up">Activos</option>
+                <option value="tls_invalid">Sin candado válido</option>
+                <option value="no_archive">Sin copia histórica</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Sector</span>
+              <select id="sector-filter">
+                <option value="all">Todos</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Ubicación</span>
+              <select id="hosting-filter">
+                <option value="all">Bolivia y exterior</option>
+                <option value="bo">Solo en Bolivia</option>
+                <option value="ext">Solo en el exterior</option>
+              </select>
+            </label>
+          </form>
+
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="catalog-heading">
+            <table class="data-table">
+              <caption class="sr-only">Listado de sitios bolivianos monitoreados</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Sitio</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col">Últimos 30 días</th>
+                  <th scope="col">Subdominios</th>
+                  <th scope="col">Ubicación</th>
+                  <th scope="col">Detalle</th>
+                </tr>
+              </thead>
+              <tbody id="catalog-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 2. RECORRIDO -->
+    <section role="tabpanel" aria-labelledby="tab-network" data-panel="network" hidden="until-found">
+      <div class="panel-body">
+        <article class="card" aria-labelledby="osi-flow-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="osi-flow-heading" class="card-title">Etapas</h2>
+              <p class="card-desc">El viaje de una página web desde el país donde está guardada hasta tu pantalla.</p>
+            </div>
+          </div>
+          <div id="osi-pipeline" class="osi-pipeline"></div>
+        </article>
+
+        <div class="grid-2">
+          <article class="card" aria-labelledby="countries-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="countries-heading" class="card-title">Países</h2>
+                <p class="card-desc">Dónde viven físicamente los servidores que responden cada sitio.</p>
+              </div>
+            </div>
+            <div id="countries-bars" class="bar-list"></div>
+          </article>
+
+          <article class="card" aria-labelledby="asns-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="asns-heading" class="card-title">Proveedores</h2>
+                <p class="card-desc">Empresas locales y servicios internacionales que alojan la web boliviana.</p>
+              </div>
+            </div>
+            <div id="asns-bars" class="bar-list"></div>
+          </article>
+        </div>
+
+        <article class="card" aria-labelledby="trace-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="trace-heading" class="card-title">Camino</h2>
+              <p class="card-desc">Elige un sitio para ver por qué ciudades y redes pasa tu conexión hasta llegar al servidor.</p>
+            </div>
+            <label class="field" style="min-width: 260px;">
+              <span>Sitio</span>
+              <select id="trace-site-select"></select>
+            </label>
+          </div>
+          <div id="trace-visualizer"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. SUBDOMINIOS -->
+    <section role="tabpanel" aria-labelledby="tab-subdomains" data-panel="subdomains" hidden="until-found">
+      <div class="panel-body">
+        <article class="card" aria-labelledby="subdomains-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="subdomains-heading" class="card-title">Subdominios</h2>
+              <p class="card-desc">Portales y servicios internos descubiertos dentro de cada dominio, su estado y hacia qué otros sitios se conectan.</p>
+            </div>
+            <label class="field" style="min-width: 240px;">
+              <span>Filtrar</span>
+              <input id="subdomain-search" type="search" placeholder="ej. umsa, tramites, correo…" />
+            </label>
+          </div>
+          <div id="subdomains-grid" class="subdomain-grid"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4. TECNOLOGÍA -->
+    <section role="tabpanel" aria-labelledby="tab-tech" data-panel="tech" hidden="until-found">
+      <div class="panel-body">
+        <div class="grid-2">
+          <article class="card" aria-labelledby="tech-rank-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="tech-rank-heading" class="card-title">Herramientas</h2>
+                <p class="card-desc">Programas y plataformas con los que están construidos los sitios. Toca una para ver quién la usa.</p>
+              </div>
+            </div>
+            <div id="tech-interactive-bars" class="bar-list"></div>
+          </article>
+
+          <article class="card" aria-labelledby="tech-sites-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="tech-sites-heading" class="card-title">Sitios</h2>
+                <p class="card-desc">Dominios que utilizan la herramienta seleccionada.</p>
+              </div>
+            </div>
+            <div id="tech-sites-list"></div>
+          </article>
+        </div>
+
+        <article class="card" aria-labelledby="sec-matrix-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="sec-matrix-heading" class="card-title">Seguridad</h2>
+              <p class="card-desc">Qué porcentaje de sitios en cada sector tiene candado válido y protección contra suplantación de correo.</p>
+            </div>
+          </div>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="sec-matrix-heading">
+            <table class="data-table">
+              <caption class="sr-only">Seguridad por sector</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Sector</th>
+                  <th scope="col">Sitios</th>
+                  <th scope="col">Candado válido</th>
+                  <th scope="col">Cifrado moderno</th>
+                  <th scope="col">Correo verificado</th>
+                  <th scope="col">Protección estricta</th>
+                </tr>
+              </thead>
+              <tbody id="security-sector-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 5. CONEXIONES -->
+    <section role="tabpanel" aria-labelledby="tab-graph" data-panel="graph" hidden="until-found">
+      <div class="panel-body">
+        <article class="card" aria-labelledby="graph-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="graph-heading" class="card-title">Mapa</h2>
+              <p class="card-desc">Cómo se conectan los dominios, sus subdominios internos (líneas punteadas) y servicios externos. Toca o arrastra cualquier punto.</p>
+            </div>
+          </div>
+
+          <div class="graph-toolbar">
+            <div class="tag-list" role="group" aria-label="Filtro del mapa">
+              <button id="graph-mode-subdomains" type="button" class="btn btn-chip" aria-pressed="true">
+                Dominios + subdominios
+              </button>
+              <button id="graph-mode-bo" type="button" class="btn btn-chip" aria-pressed="false">
+                Solo enlaces .bo
+              </button>
+              <button id="graph-mode-all" type="button" class="btn btn-chip" aria-pressed="false">
+                Incluir externos
+              </button>
+            </div>
+            <label class="field" style="min-width: 240px;">
+              <span class="sr-only">Buscar sitio en el mapa</span>
+              <input id="graph-search" type="search" placeholder="Resaltar sitio o subdominio…" />
+            </label>
+          </div>
+
+          <div class="graph-layout">
+            <div class="graph-stage">
+              <canvas
+                id="web-graph-canvas"
+                class="graph-canvas"
+                aria-label="Mapa interactivo de conexiones entre dominios y subdominios"
+              ></canvas>
+              <div class="graph-legend">
+                <span class="legend-item"><span class="legend-dot" style="background: var(--accent);"></span>Estado</span>
+                <span class="legend-item"><span class="legend-dot" style="background: var(--info);"></span>Educación</span>
+                <span class="legend-item"><span class="legend-dot" style="background: var(--warn);"></span>Medios / Otros</span>
+                <span class="legend-item"><span class="legend-dot" style="background: var(--ok);"></span>Subdominio</span>
+                <span class="legend-item"><span class="legend-dot" style="background: var(--danger);"></span>Caído</span>
+                <span class="legend-item"><span class="legend-dot" style="background: var(--ink-subtle);"></span>Externo</span>
+              </div>
+            </div>
+
+            <aside class="graph-side" aria-label="Detalle de conexión seleccionada">
+              <div id="graph-side-content"></div>
+            </aside>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 6. ARCHIVO -->
+    <section role="tabpanel" aria-labelledby="tab-archive" data-panel="archive" hidden="until-found">
+      <div class="panel-body">
+        <div class="grid-2">
+          <article class="card" aria-labelledby="monthly-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="monthly-heading" class="card-title">Crecimiento</h2>
+                <p class="card-desc">Nuevos sitios bolivianos descubiertos cada mes.</p>
+              </div>
+            </div>
+            <div id="monthly-bars" class="bar-list"></div>
+          </article>
+
+          <article class="card" aria-labelledby="policy-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="policy-heading" class="card-title">Respaldo</h2>
+                <p class="card-desc">Cómo y cuándo guardamos copias automáticas en Internet Archive para no perder contenido público.</p>
+              </div>
+            </div>
+            <div class="kv-grid">
+              <div class="kv-item">
+                <span class="kv-label">Cuándo se guarda</span>
+                <span class="kv-val">Si cambia el sitio o no tiene copia</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-label">Espera mínima</span>
+                <span class="kv-val">7 días entre copias del mismo sitio</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-label">Frecuencia</span>
+                <span class="kv-val">Revisión automática cada 6 horas</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-label">Destino</span>
+                <span class="kv-val">Internet Archive y archivo local</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <article class="card" aria-labelledby="changes-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="changes-heading" class="card-title">Copias</h2>
+              <p class="card-desc">Sitios con cambios recientes o pendientes de primera copia histórica.</p>
+            </div>
+          </div>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="changes-heading">
+            <table class="data-table">
+              <caption class="sr-only">Registro de cambios y copias guardadas</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Sitio</th>
+                  <th scope="col">Último cambio</th>
+                  <th scope="col">Última copia</th>
+                  <th scope="col">Motivo</th>
+                  <th scope="col">Copias totales</th>
+                  <th scope="col">Detalle</th>
+                </tr>
+              </thead>
+              <tbody id="changes-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <SiteInspector />
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <span><strong>Observatorio</strong> · Seguimiento abierto de la web boliviana (`.bo`).</span>
+      <span>Solo se muestran datos públicos; ningún dato personal de registro se publica aquí.</span>
+    </div>
+  </footer>
+
+  <script>
+    import { initObservatory } from '../scripts/observatoryClient';
+    const main = document.querySelector<HTMLElement>('main[data-observatory-url]');
+    const url = main?.dataset.observatoryUrl || './data/observatory.json';
+    initObservatory(url);
+  </script>
+</BaseLayout>

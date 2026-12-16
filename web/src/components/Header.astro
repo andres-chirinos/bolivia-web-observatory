@@ -1,0 +1,45 @@
+---
+interface Props {
+  baseUrl: string;
+}
+const { baseUrl } = Astro.props;
+---
+
+<header class="topbar">
+  <div class="shell topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">.bo</div>
+      <div>
+        <h1 class="brand-title">Observatorio</h1>
+        <p class="brand-sub">Estado, subdominios y mapa de la web boliviana</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <span id="global-status-chip" class="status-summary-chip" data-state="ok">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="global-status-text">Cargando…</span>
+      </span>
+      <span id="generated-at" class="meta-time">—</span>
+      <button
+        id="theme-toggle"
+        type="button"
+        class="btn theme-toggle"
+        aria-label="Cambiar entre tema claro y oscuro"
+        aria-pressed="false"
+      >
+        <span id="theme-toggle-icon" aria-hidden="true">☾</span>
+        <span id="theme-toggle-label">Oscuro</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="mode-banner" id="data-mode-banner" hidden>
+  <div class="shell mode-banner-inner">
+    <span>
+      Datos de ejemplo iniciales. Cuando se ejecute el monitoreo automático se mostrarán las mediciones reales.
+    </span>
+    <span class="mono" data-base={baseUrl}>Actualización automática cada 6 h</span>
+  </div>
+</div>

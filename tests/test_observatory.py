@@ -288,7 +288,15 @@ def test_vault_rejects_corrupted_sha256(tmp_path):
 
 def test_gitignore_excludes_warehouse_and_vault():
     proc = subprocess.run(
-        ["git", "check-ignore", "warehouse/test.parquet", "vault/sha256/ab/test.warc.gz", "exports/public_snapshot/a.parquet"],
+        [
+            "git",
+            "check-ignore",
+            "warehouse/test.parquet",
+            "vault/sha256/ab/test.warc.gz",
+            "exports/public_snapshot/a.parquet",
+            "state/site_state.json",
+            "dashboard/index.html",
+        ],
         cwd=OBS_ROOT,
         capture_output=True,
         text=True,
@@ -296,4 +304,13 @@ def test_gitignore_excludes_warehouse_and_vault():
     )
     assert proc.returncode == 0
     ignored = proc.stdout.splitlines()
-    assert len(ignored) == 3
+    assert len(ignored) == 5
+
+    src_proc = subprocess.run(
+        ["git", "check-ignore", "src/observatory/dashboard/builder.py"],
+        cwd=OBS_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert src_proc.returncode != 0

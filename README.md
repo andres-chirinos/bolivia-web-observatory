@@ -1,49 +1,51 @@
 # Observatorio de la Web Boliviana (`bolivia-web-observatory`)
 
-Repositorio consumidor que orquesta campañas periódicas de descubrimiento, monitoreo, auditoría de seguridad y preservación web de la web boliviana (`.bo`, `.gob.bo`, `.edu.bo`, `.com.bo`) consumiendo las 18 utilidades sin estado de [**andres-chirinos/crtsh_scanner**](https://github.com/andres-chirinos/crtsh_scanner) a través de su **bundle ODKN v0.4** (`odkn verify` + `cli-sandbox` + `recon-cli`).
+Repositorio **consumidor y productor federado [ODKN v0.4 / OKF v0.3](https://github.com/andres-chirinos/odkn)** que monitorea automáticamente la web boliviana (`.bo`) mediante **GitHub Actions**, publica un **dashboard público en GitHub Pages** (sitios caídos, crecimiento mensual `.bo`, tecnologías, salud TLS/DNS y cobertura en Internet Archive), archiva automáticamente cuando detecta cambios y sincroniza `warehouse/` y `vault/` hacia almacenamiento externo (**Kaggle**, **Google Drive / R2 / S3 vía `rclone`**, **Hugging Face**).
 
-## Principios de arquitectura
-1. **Consumo verificado vía ODKN (`ODKNToolRunner`):** cada ejecución valida el concepto en el bundle `crtsh_scanner` mediante `odkn verify --concept <id> --json`, valida parámetros tipados (`pattern`/`enum` tras `--`) y ejecuta `recon-cli` en entorno limpio.
-2. **Almacenamiento fuera de Git (`warehouse/` y `vault/`):** las tablas Parquet/DuckDB (`warehouse/`), los archivos ISO 28500 `.warc.gz`/`.cdx` y capturas `.png` indexados por `sha256` (`vault/`) **no se suben a Git** (`.gitignore`). Se sincronizan hacia **Kaggle Datasets**, **Google Drive / Cloudflare R2 / S3** (vía `rclone`) o **Hugging Face Datasets**. Ver [`docs/storage_publishing.md`](docs/storage_publishing.md).
-3. **Frontera estricta de privacidad (`TLP:CLEAR` vs `TLP:GREEN`):** `whois_refresh` separa automáticamente los metadatos registrales abiertos (`whois_public`, `TLP:CLEAR`) de los campos personales de titular/contacto (`whois_private`, `TLP:GREEN`). Los exportadores públicos (`export-public`, Kaggle, Hugging Face) bloquean por código cualquier columna PII o tabla privada.
+## Arquitectura Federada ODKN v0.4
+- **Productor upstream:** [`andres-chirinos/crtsh_scanner`](https://github.com/andres-chirinos/crtsh_scanner) (18 utilidades CLI sin estado verificadas con `odkn verify`).
+- **Bundle ODKN propio (`TLP:CLEAR`):** [`index.md`](index.md), [`concepts/`](concepts/index.md), [`datasets/`](datasets/index.md) (7 datasets analíticos con contratos `tableschema/2.0` + `sha256` y linaje `prov:wasDerivedFrom` hacia `recon:*`), [`computations/`](computations/index.md), [`.odkn/access/`](.odkn/access/) y [`.odkn/policy/`](.odkn/policy/).
+- **Datos fuera de Git:** `warehouse/`, `vault/`, `exports/`, `state/` y `dashboard/` están excluidos en [`.gitignore`](.gitignore). Ver [`docs/storage_publishing.md`](docs/storage_publishing.md).
 
-## Instalación
-```bash
-# 1. Instalar el toolkit productor (`crtsh_scanner`) y el SDK `odkn`
-pip install "git+https://github.com/andres-chirinos/crtsh_scanner.git"
-pip install "git+https://github.com/andres-chirinos/odkn.git#subdirectory=usecases/odkn/python"
+## Automatización en GitHub Actions
+1. **Monitoreo + Archivado condicional + Dashboard ([`.github/workflows/monitor-and-dashboard.yml`](.github/workflows/monitor-and-dashboard.yml)):**
+   - Corre cada 6 horas (`0 */6 * * *`) o bajo demanda (`workflow_dispatch`).
+   - Verifica qué sitios están **activos (UP)** o **caídos (DOWN)**, calcula fingerprints estructurales y evalúa `archiving_policy` en [`config/campaigns.yaml`](config/campaigns.yaml).
+   - Solo archiva en **Wayback Machine** (`wayback-save`) y/o **WARC local** (`warc-crawl`) cuando el sitio está activo, cumple el cooldown (`min_days_between_saves: 7`) y **nunca fue archivado** o **cambió su contenido/tecnología**.
+   - Exporta `web/public/data/observatory.json`, compila el dashboard interactivo en **Astro** (`web/`) y despliega `web/dist/` en **GitHub Pages** *(habilita **Settings → Pages → Source: GitHub Actions**)*.
+2. **Descubrimiento mensual `.bo` y perfilado ([`.github/workflows/monthly-discovery-profile.yml`](.github/workflows/monthly-discovery-profile.yml)):**
+   - Corre el día 1 de cada mes (`0 6 1 * *`).
+   - Expande el listado público [`seeds/discovered_bo.txt`](seeds/discovered_bo.txt) con NIC.BO + `crt.sh` PostgreSQL (`--source db`), refresca WHOIS vencidos (`fecha_corte <= hoy`, separando PII a `whois_private`), perfila tecnologías (`tech-detect`), DNS (`dns-sec`) y cobertura histórica (`wayback-cdx`), y exporta a Kaggle / Hugging Face / `rclone`.
 
-# 2. Instalar el observatorio
-pip install -e ".[dev]"
-# Opcional: para publicar en Kaggle / Hugging Face
-pip install -e ".[publish]"
+## Dashboard Interactivo en Astro (`web/`)
+Construido como exploración progresiva desde el estado básico hasta el detalle por capas del modelo **OSI / TCP-IP**:
+- **Estado (Base):** Status page global, incidentes activos (`DOWN`) con enlace a Wayback Machine y catálogo filtrable.
+- **Inspector vertical OSI / TCP-IP por sitio:** Al hacer clic en cualquier dominio se abre su recorrido completo (`L1–L3` alojamiento/IP/ASN/saltos de ruta → `L4` transporte/HTTP/ping → `L5–L6` TLS/DNS → `L7` tecnologías y enlaces → preservación Archive).
+- **Capas OSI y Red (`L1–L4`):** Soberanía de alojamiento (Bolivia vs. exterior), distribución por ASN y explorador de ruta (`traceroute`).
+- **Tecnologías y Seguridad (`L5–L7`):** Explorador interactivo por tecnología + matriz TLS/SPF/DMARC/DNSSEC por sector.
+- **Grafo de Conexiones:** Grafo interactivo arrastrable de enlaces `.bo ↔ .bo` y dependencias de terceros/CDN.
+- **Archivo y Crecimiento:** Evolución mensual de dominios `.bo` y bitácora de archivado condicional.
+
+## Configuración de política de archivado por cambios (`config/campaigns.yaml`)
+```yaml
+archiving_policy:
+  mode: "on_change_or_missing"   # on_change_or_missing | missing_only | always | disabled
+  archive_on_first_seen: true
+  archive_on_content_change: true
+  archive_on_tech_change: true
+  min_days_between_saves: 7
+  max_saves_per_run: 50
+  save_to_wayback: true
+  save_local_warc: true
 ```
 
-## Uso rápido (`observatory-cli`)
+## Validación y pruebas locales
 ```bash
-# 1. Descubrimiento de dominios y subdominios (NIC.BO + crt.sh PostgreSQL/Web)
-observatory-cli discover --seeds seeds/edu_bo.txt --keywords seeds/keywords_nic_bo.txt --crtsh-source db
-
-# 2. Refresco incremental WHOIS .bo (solo dominios con fecha_corte <= hoy; split público/privado)
-observatory-cli whois-refresh --seeds seeds/edu_bo.txt
-
-# 3. Monitoreo concurrente (DNS + IP/ASN + Ping + HTTP + TLS en vivo)
-observatory-cli monitor --seeds seeds/edu_bo.txt --workers 10
-
-# 4. Perfilado tecnológico, metadatos/grafo de enlaces, higiene DNS y Wayback CDX
-observatory-cli profile --seeds seeds/edu_bo.txt
-
-# 5. Preservación WARC (wget liviano o browser SPA) + bóveda SHA-256 + opcional Wayback Save
-observatory-cli archive --seeds seeds/edu_bo.txt --engine wget --depth 1 --wayback-save
-
-# 6. Indicadores agregados DuckDB y exportación pública (Kaggle / Drive / Hugging Face)
-observatory-cli indicators
-observatory-cli export-public
-observatory-cli sync --target kaggle --source public --dry-run
-observatory-cli sync --target rclone --source vault --remote gdrive:bolivia-web-observatory/vault --dry-run
-```
-
-## Pruebas
-```bash
+# Bundle ODKN y tests Python (en árbol limpio, antes de npm install en web/)
+odkn validate . --strict --json
+odkn verify . --all --min-trust discovery --no-default-trust-config --json
 pytest -v
+
+# Dashboard Astro local
+cd web && npm install && ASTRO_BASE_PATH=/ npm run dev
 ```

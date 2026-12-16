@@ -16,7 +16,10 @@ def run_discovery(
     seed_domains: list[str],
     nic_keywords: list[str] | None = None,
     crtsh_source: str = "db",
+    export_bo_seed_file: Any = None,
 ) -> dict[str, int]:
+    from pathlib import Path
+
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     discovered: dict[str, dict[str, Any]] = {}
 
@@ -60,4 +63,28 @@ def run_discovery(
 
     catalog_rows = list(discovered.values())
     warehouse.append_rows("domains_catalog", catalog_rows)
-    return {"discovered_total": len(catalog_rows), "crtsh_roots_queried": len(base_roots)}
+
+    bo_domains = sorted(d for d in discovered if d.endswith(".bo"))
+    if export_bo_seed_file is not None:
+        seed_out = Path(export_bo_seed_file)
+        existing: set[str] = set()
+        if seed_out.is_file():
+            existing = {
+                line.strip().lower()
+                for line in seed_out.read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.strip().startswith("#")
+            }
+        merged = sorted(existing | set(bo_domains))
+        seed_out.parent.mkdir(parents=True, exist_ok=True)
+        seed_out.write_text(
+            "# Dominios .bo descubiertos mensualmente (auto-actualizado por monthly-discovery-profile.yml)\n"
+            + "\n".join(merged)
+            + ("\n" if merged else ""),
+            encoding="utf-8",
+        )
+
+    return {
+        "discovered_total": len(catalog_rows),
+        "bo_domains_total": len(bo_domains),
+        "crtsh_roots_queried": len(base_roots),
+    }

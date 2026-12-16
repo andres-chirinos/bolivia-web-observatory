@@ -1,0 +1,17 @@
+{
+  "$schema": "https://specs.frictionlessdata.io/schemas/table-schema.json",
+  "fields": [
+    { "name": "timestamp", "type": "datetime", "constraints": { "required": true } },
+    { "name": "domain", "type": "string", "constraints": { "required": true } },
+    { "name": "tls_version", "type": "string" },
+    { "name": "tls_cipher", "type": "string" },
+    { "name": "tls_cert_valid", "type": "boolean", "constraints": { "required": true } },
+    { "name": "tls_validation_error", "type": "string" },
+    { "name": "tls_subject_cn", "type": "string" },
+    { "name": "tls_issuer", "type": "string" },
+    { "name": "tls_not_before", "type": "string" },
+    { "name": "tls_not_after", "type": "string" },
+    { "name": "tls_days_to_expiry", "type": "integer" },
+    { "name": "tls_san_count", "type": "integer" }
+  ]
+}

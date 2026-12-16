@@ -1,0 +1,10 @@
+{
+  "$schema": "https://specs.frictionlessdata.io/schemas/table-schema.json",
+  "fields": [
+    { "name": "discovered_at", "type": "datetime", "constraints": { "required": true } },
+    { "name": "domain", "type": "string", "constraints": { "required": true } },
+    { "name": "source", "type": "string", "constraints": { "required": true } },
+    { "name": "seed_root", "type": "string" },
+    { "name": "is_bo", "type": "boolean", "constraints": { "required": true } }
+  ]
+}

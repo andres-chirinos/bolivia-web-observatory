@@ -1,0 +1,2 @@
+# Dominios .bo descubiertos mensualmente (auto-actualizado por monthly-discovery-profile.yml)
+# Solo nombres de dominio públicos .bo (sin PII, sin warehouse/, sin vault/)

@@ -1,0 +1,17 @@
+{
+  "schema_version": "0.4",
+  "concept_id": "datasets/bo-uptime-metrics",
+  "resources": [
+    {
+      "id": "bo-uptime-metrics-indicators",
+      "access_kind": "cli-sandbox",
+      "wrapper_provenance": "official-custodian",
+      "execution_mode": "operator-local-binary",
+      "binary_id": "observatory-cli",
+      "argv_template": ["indicators"],
+      "network_mode": "none",
+      "output_format": "json",
+      "connector_id": "odkn-cli-sandbox"
+    }
+  ]
+}
