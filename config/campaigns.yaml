@@ -47,7 +47,7 @@ publishing:
   # Solo se exportan tablas TLP:CLEAR (nunca `whois_private/` ni campos PII).
   kaggle:
     dataset_slug: "andreschirinos/bolivia-web-observatory"
-    title: "Observatorio de la Web Boliviana (Datos Públicos TLP:CLEAR)"
+    title: "Observatorio de la Web Boliviana (.bo)"
     license: "CC-BY-4.0"
   rclone:
     public_remote: "gdrive:bolivia-web-observatory/public"

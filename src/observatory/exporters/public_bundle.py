@@ -45,7 +45,7 @@ def export_public_snapshot(
     out_dir: Path,
     *,
     kaggle_slug: str = "andreschirinos/bolivia-web-observatory",
-    title: str = "Observatorio de la Web Boliviana (Datos Públicos TLP:CLEAR)",
+    title: str = "Observatorio de la Web Boliviana (.bo)",
     license_name: str = "CC-BY-4.0",
 ) -> dict[str, Any]:
     """Consolidate ONLY `PUBLIC_TABLES` (TLP:CLEAR) into flat Parquet files + Kaggle metadata."""
@@ -89,12 +89,15 @@ def export_public_snapshot(
     indicators_path = out_dir / "indicators.json"
     write_indicators_json(warehouse, indicators_path)
 
-    # Kaggle Datasets metadata file (https://github.com/Kaggle/kaggle-api/wiki/Dataset-Metadata)
+    # Kaggle Datasets metadata file (title must be 6-50 characters)
+    safe_title = title.strip()[:50].strip()
+    if len(safe_title) < 6:
+        safe_title = "Observatorio de la Web Boliviana (.bo)"
     kaggle_meta = {
-        "title": title,
+        "title": safe_title,
         "id": kaggle_slug,
         "licenses": [{"name": license_name}],
-        "subtitle": "Censo, disponibilidad, seguridad TLS/DNS, tecnologías y preservación WARC/Wayback de la web boliviana (.bo).",
+        "subtitle": "Censo, disponibilidad, tecnologías y respaldo de la web boliviana (.bo).",
         "keywords": ["bolivia", "web-observatory", "dns", "tls", "warc", "open-data", "odkn"],
     }
     (out_dir / "dataset-metadata.json").write_text(
