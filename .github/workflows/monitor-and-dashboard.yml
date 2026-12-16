@@ -21,11 +21,10 @@ jobs:
       - name: Checkout observatory
         uses: actions/checkout@v4
 
-      - name: Checkout producer ODKN bundle (crtsh_scanner)
-        uses: actions/checkout@v4
-        with:
-          repository: andres-chirinos/crtsh_scanner
-          path: ../crtsh_scanner
+      - name: Clone producer ODKN bundle (crtsh_scanner)
+        run: |
+          rm -rf ../crtsh_scanner
+          git clone --depth 1 https://github.com/andres-chirinos/crtsh_scanner.git ../crtsh_scanner
 
       - name: Install system network tools, wget, and rclone
         run: |
