@@ -134,13 +134,19 @@ def publish_to_kaggle(
     create_new: bool = False,
     dry_run: bool = False,
 ) -> list[str]:
+    import sys
+
     export_dir = Path(export_dir).resolve()
-    if not (export_dir / "dataset-metadata.json").is_file():
+    meta_path = export_dir / "dataset-metadata.json"
+    if not meta_path.is_file():
         raise FileNotFoundError(f"Missing dataset-metadata.json in {export_dir}; run export-public first.")
 
     # Extra safety: verify no private WHOIS files are present in export_dir
     if any("whois_private" in p.name for p in export_dir.rglob("*")):
         raise RuntimeError("Refusing Kaggle publish: whois_private artifacts detected in export directory!")
+
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    slug = str(meta.get("id") or "").strip()
 
     create_cmd = ["kaggle", "datasets", "create", "-p", str(export_dir), "--dir-mode", "zip"]
     version_cmd = ["kaggle", "datasets", "version", "-p", str(export_dir), "-m", message, "--dir-mode", "zip"]
@@ -156,20 +162,45 @@ def publish_to_kaggle(
         )
 
     env = _build_kaggle_env()
+
+    def _run_checked(c: list[str]) -> subprocess.CompletedProcess[str]:
+        proc = subprocess.run(c, capture_output=True, text=True, env=env)
+        if proc.stdout:
+            print(proc.stdout, file=sys.stderr)
+        if proc.stderr:
+            print(proc.stderr, file=sys.stderr)
+        return proc
+
     if create_new:
-        subprocess.run(create_cmd, check=True, env=env)
+        proc = _run_checked(create_cmd)
+        if proc.returncode != 0:
+            raise subprocess.CalledProcessError(proc.returncode, create_cmd, output=proc.stdout, stderr=proc.stderr)
         return create_cmd
 
-    proc = subprocess.run(version_cmd, capture_output=True, text=True, env=env)
+    # Check whether dataset already exists on Kaggle before choosing version vs create
+    exists = True
+    if slug:
+        st = subprocess.run(["kaggle", "datasets", "status", slug], capture_output=True, text=True, env=env)
+        if st.returncode != 0:
+            exists = False
+            if st.stdout or st.stderr:
+                print(f"[kaggle status {slug}]: {st.stdout.strip()} {st.stderr.strip()}", file=sys.stderr)
+
+    chosen = version_cmd if exists else create_cmd
+    proc = _run_checked(chosen)
     if proc.returncode == 0:
-        return version_cmd
+        return chosen
 
-    combined = f"{proc.stdout}\n{proc.stderr}".lower()
-    if "404" in combined or "not found" in combined or "does not exist" in combined:
-        subprocess.run(create_cmd, check=True, env=env)
-        return create_cmd
+    # If version failed because the dataset doesn't exist yet, fall back once to create
+    if chosen is version_cmd:
+        combined = f"{proc.stdout}\n{proc.stderr}".lower()
+        if any(tok in combined for tok in ("404", "not found", "does not exist", "403")):
+            proc2 = _run_checked(create_cmd)
+            if proc2.returncode == 0:
+                return create_cmd
+            raise subprocess.CalledProcessError(proc2.returncode, create_cmd, output=proc2.stdout, stderr=proc2.stderr)
 
-    raise subprocess.CalledProcessError(proc.returncode, version_cmd, output=proc.stdout, stderr=proc.stderr)
+    raise subprocess.CalledProcessError(proc.returncode, chosen, output=proc.stdout, stderr=proc.stderr)
 
 
 def sync_with_rclone(

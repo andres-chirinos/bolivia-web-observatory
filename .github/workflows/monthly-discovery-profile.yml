@@ -82,6 +82,17 @@ jobs:
           path: exports/public_snapshot/
           retention-days: 90
 
+      - name: Commit newly discovered public .bo domains to seeds/discovered_bo.txt
+        run: |
+          if ! git diff --quiet seeds/discovered_bo.txt; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add seeds/discovered_bo.txt
+            git commit -m "chore(seeds): update monthly discovered .bo domains ($(date -u +%Y-%m))"
+            git pull --rebase origin main || true
+            git push
+          fi
+
       - name: Optional publish TLP:CLEAR snapshot to Kaggle Datasets
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
@@ -117,16 +128,6 @@ jobs:
           printf '%s\n' "$RCLONE_CONFIG_DATA" > ~/.config/rclone/rclone.conf
           observatory-cli sync --target rclone --source public
           observatory-cli sync --target rclone --source warehouse --include-private
-
-      - name: Commit newly discovered public .bo domains to seeds/discovered_bo.txt
-        run: |
-          if ! git diff --quiet seeds/discovered_bo.txt; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add seeds/discovered_bo.txt
-            git commit -m "chore(seeds): update monthly discovered .bo domains ($(date -u +%Y-%m))"
-            git push
-          fi
 
       - name: Write GitHub Actions Step Summary
         run: |

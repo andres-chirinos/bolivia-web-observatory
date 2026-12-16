@@ -97,6 +97,18 @@ portals:
     priority: 15
     featured: true
 
+  - domain: "cochabamba.bo"
+    name: "Alcaldía de Cochabamba"
+    category: "gobiernos_locales"
+    priority: 16
+    featured: true
+
+  - domain: "santacruz.bo"
+    name: "Portal Santa Cruz Bolivia"
+    category: "gobiernos_locales"
+    priority: 17
+    featured: true
+
   # --- Universidades ---
   - domain: "umsa.bo"
     name: "Universidad Mayor de San Andrés (UMSA)"

@@ -13,8 +13,11 @@ _HOSTNAME_RE = re.compile(
     r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
 )
 
-# Infrastructure-only labels excluded from active web monitoring seeds (still preserved in domains_catalog)
+# Infrastructure-only or duplicate labels excluded from active web monitoring seeds
 _NOISE_PREFIXES = (
+    "www.",
+    "www1.",
+    "www2.",
     "autodiscover.",
     "cpanel.",
     "cpcalendars.",
@@ -26,6 +29,9 @@ _NOISE_PREFIXES = (
     "pop.",
     "pop3.",
     "imap.",
+    "mail.",
+    "webmail.",
+    "owa.",
     "mx.",
     "mx1.",
     "mx2.",
@@ -37,6 +43,11 @@ _NOISE_PREFIXES = (
     "dns.",
     "dns1.",
     "dns2.",
+    "dev.",
+    "test.",
+    "testing.",
+    "staging.",
+    "pre-",
     "localhost.",
 )
 
@@ -46,6 +57,15 @@ _PUBLIC_BO_ZONES = {"bo", "gob.bo", "edu.bo", "com.bo", "org.bo", "net.bo", "mil
 
 def _is_valid_hostname(name: str) -> bool:
     return bool(name and len(name) <= 253 and _HOSTNAME_RE.match(name))
+
+
+def _is_registered_whois(row: dict[str, Any]) -> bool:
+    estado = str(row.get("whois_estado") or "").strip().lower()
+    if not estado:
+        return True
+    if "libre" in estado or "disponible" in estado:
+        return False
+    return True
 
 
 def _is_web_monitor_candidate(domain: str) -> bool:
@@ -91,14 +111,14 @@ def run_discovery(
     for dom in seed_domains:
         _record(dom, "seed", dom)
 
-    # Optional NIC.BO keyword expansion (also records discovered domains)
+    # Optional NIC.BO keyword expansion (only registered domains — ignore "libre para registrarse")
     for kw in nic_keywords or []:
         try:
             rows = runner.run_csv("datasets/whois-bo", {"target": kw}, timeout=60)
         except Exception:
             continue
         for r in rows:
-            if r.get("ok") == "True" and r.get("whois_dominio"):
+            if r.get("ok") == "True" and r.get("whois_dominio") and _is_registered_whois(r):
                 _record(r["whois_dominio"], "whois_bo", kw)
 
     # Subdomain enumeration via crt.sh (db with error-only fallback to web, bounded concurrency)

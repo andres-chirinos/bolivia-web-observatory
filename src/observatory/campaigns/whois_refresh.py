@@ -151,6 +151,9 @@ def run_whois_refresh(
         for item in fetched:
             if item.get("ok") != "True" or not item.get("whois_dominio"):
                 continue
+            estado_low = str(item.get("whois_estado") or "").strip().lower()
+            if "libre" in estado_low or "disponible" in estado_low:
+                continue
             pub, priv = split_whois_row(item, updated_at=now_iso)
             public_rows.append(pub)
             private_rows.append(priv)
