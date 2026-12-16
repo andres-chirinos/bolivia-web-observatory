@@ -306,6 +306,37 @@ def test_wildcard_prefix_fallback_and_whitelist_priority(tmp_path):
     assert any(c["id"] == "servicios_estatales" for c in payload["categories"])
 
 
+def test_kaggle_single_token_env_and_discovery_noise_filter(tmp_path):
+    from observatory.exporters.public_bundle import _build_kaggle_env, has_kaggle_credentials
+
+    env_alias = _build_kaggle_env({"KAGGLE_TOKEN": "KGAT_test_token"})
+    assert env_alias["KAGGLE_API_TOKEN"] == "KGAT_test_token"
+    assert has_kaggle_credentials({"KAGGLE_TOKEN": "KGAT_test_token"}) is True
+    assert has_kaggle_credentials({"KAGGLE_API_TOKEN": "KGAT_official"}) is True
+    assert has_kaggle_credentials({}) is False
+
+    wh = Warehouse(tmp_path / "warehouse")
+    seed_out = tmp_path / "seeds" / "discovered_bo.txt"
+
+    class NoiseRunner:
+        def run_csv(self, concept_id, params, **kw):
+            if concept_id == "datasets/crtsh":
+                return [
+                    {"ok": "True", "crt_subdomain": "sia.umsa.bo"},
+                    {"ok": "True", "crt_subdomain": "autodiscover.umsa.bo"},
+                    {"ok": "True", "crt_subdomain": "cpanel.umsa.bo"},
+                    {"ok": "True", "crt_subdomain": "bad host with spaces.bo"},
+                ]
+            return []
+
+    res = run_discovery(NoiseRunner(), wh, seed_domains=["umsa.bo"], export_bo_seed_file=seed_out)
+    assert res["bo_domains_total"] == 4  # full catalog keeps valid hostnames (including cpanel/autodiscover)
+    exported = [l for l in seed_out.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")]
+    assert "sia.umsa.bo" in exported
+    assert "autodiscover.umsa.bo" not in exported
+    assert "cpanel.umsa.bo" not in exported
+
+
 def test_observatory_is_itself_a_valid_odkn_v04_bundle():
     proc = subprocess.run(
         ["odkn", "validate", str(OBS_ROOT), "--strict", "--json"],

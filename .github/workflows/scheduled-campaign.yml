@@ -31,11 +31,10 @@ jobs:
       - name: Checkout observatory
         uses: actions/checkout@v4
 
-      - name: Checkout producer ODKN bundle (crtsh_scanner)
-        uses: actions/checkout@v4
-        with:
-          repository: andres-chirinos/crtsh_scanner
-          path: ../crtsh_scanner
+      - name: Clone producer ODKN bundle (crtsh_scanner)
+        run: |
+          rm -rf ../crtsh_scanner
+          git clone --depth 1 https://github.com/andres-chirinos/crtsh_scanner.git ../crtsh_scanner
 
       - name: Install system tools (network + wget + rclone)
         run: |
@@ -76,9 +75,15 @@ jobs:
       - name: Optional publish to Kaggle (TLP:CLEAR only)
         if: ${{ inputs.publish_kaggle }}
         env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
         run: |
+          if [ -z "$KAGGLE_API_TOKEN" ] && [ -z "$KAGGLE_TOKEN" ] && [ -z "$KAGGLE_KEY" ]; then
+            echo "No Kaggle token configured; skipping Kaggle publish."
+            exit 0
+          fi
           observatory-cli sync --target kaggle --source public --message "Scheduled snapshot $(date -u +%F)"
 
       - name: Optional sync to Google Drive / R2 / S3 via rclone

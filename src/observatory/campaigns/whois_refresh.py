@@ -111,6 +111,7 @@ def run_whois_refresh(
     *,
     domains: list[str],
     today: datetime.date | None = None,
+    max_roots: int | None = None,
 ) -> dict[str, int]:
     latest_by_domain: dict[str, dict[str, Any]] = {}
     if warehouse.has_data("whois_public"):
@@ -135,6 +136,8 @@ def run_whois_refresh(
         }
     )
     roots_to_query = [r for r in roots_to_query if r]
+    if max_roots is not None and max_roots > 0:
+        roots_to_query = roots_to_query[:max_roots]
 
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     public_rows: list[dict[str, Any]] = []
@@ -142,7 +145,7 @@ def run_whois_refresh(
 
     for root in roots_to_query:
         try:
-            fetched = runner.run_csv("datasets/whois-bo", {"target": root})
+            fetched = runner.run_csv("datasets/whois-bo", {"target": root}, timeout=45)
         except Exception:
             continue
         for item in fetched:

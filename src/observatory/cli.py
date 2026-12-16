@@ -61,11 +61,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_disc.add_argument("--keywords", nargs="+", default=None, help="Archivo(s) de palabras clave NIC.BO")
     p_disc.add_argument("--crtsh-source", choices=("db", "web"), default=None)
     p_disc.add_argument("--export-bo-seeds", default=None, help="Actualiza archivo .txt de dominios .bo descubiertos")
+    p_disc.add_argument("--max-per-root", type=int, default=12, help="Máximo de subdominios exportados por raíz")
+    p_disc.add_argument("--max-export", type=int, default=None, help="Tope total de dominios en el archivo exportado")
 
     # whois-refresh
     p_whois = sub.add_parser("whois-refresh", help="Refresca WHOIS .bo vencidos (fecha_corte <= hoy) con split TLP")
     p_whois.add_argument("--domain", nargs="+", default=None)
     p_whois.add_argument("--seeds", nargs="+", default=None)
+    p_whois.add_argument("--max-roots", type=int, default=None, help="Tope de etiquetas raíz NIC.BO por corrida")
 
     # monitor
     p_mon = sub.add_parser("monitor", help="Monitoreo concurrente DNS/IP/Ping/HTTP/TLS")
@@ -151,13 +154,15 @@ def main(argv: list[str] | None = None) -> int:
             nic_keywords=nic_kw,
             crtsh_source=args.crtsh_source or cfg.crtsh_source,
             export_bo_seed_file=args.export_bo_seeds,
+            max_per_root=args.max_per_root,
+            max_export_domains=args.max_export,
         )
         print(json.dumps(res, indent=2))
         return 0
 
     if args.command == "whois-refresh":
         domains = _resolve_domains(args, warehouse, whitelist)
-        res = run_whois_refresh(runner, warehouse, domains=domains)
+        res = run_whois_refresh(runner, warehouse, domains=domains, max_roots=args.max_roots)
         print(json.dumps(res, indent=2))
         return 0
 

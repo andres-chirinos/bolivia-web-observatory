@@ -112,6 +112,21 @@ def export_public_snapshot(
     return manifest
 
 
+def _build_kaggle_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
+    import os
+
+    env = dict(os.environ if base_env is None else base_env)
+    # Kaggle CLI v1.8+ uses KAGGLE_API_TOKEN (single KGAT_* token); also accept KAGGLE_TOKEN alias.
+    if not env.get("KAGGLE_API_TOKEN") and env.get("KAGGLE_TOKEN"):
+        env["KAGGLE_API_TOKEN"] = env["KAGGLE_TOKEN"]
+    return env
+
+
+def has_kaggle_credentials(env: dict[str, str] | None = None) -> bool:
+    e = _build_kaggle_env(env)
+    return bool(e.get("KAGGLE_API_TOKEN") or (e.get("KAGGLE_USERNAME") and e.get("KAGGLE_KEY")))
+
+
 def publish_to_kaggle(
     export_dir: Path,
     *,
@@ -127,18 +142,34 @@ def publish_to_kaggle(
     if any("whois_private" in p.name for p in export_dir.rglob("*")):
         raise RuntimeError("Refusing Kaggle publish: whois_private artifacts detected in export directory!")
 
-    if create_new:
-        cmd = ["kaggle", "datasets", "create", "-p", str(export_dir), "--dir-mode", "zip"]
-    else:
-        cmd = ["kaggle", "datasets", "version", "-p", str(export_dir), "-m", message, "--dir-mode", "zip"]
+    create_cmd = ["kaggle", "datasets", "create", "-p", str(export_dir), "--dir-mode", "zip"]
+    version_cmd = ["kaggle", "datasets", "version", "-p", str(export_dir), "-m", message, "--dir-mode", "zip"]
+    cmd = create_cmd if create_new else version_cmd
 
     if dry_run:
         return cmd
 
     if not shutil.which("kaggle"):
-        raise RuntimeError("CLI `kaggle` no instalado. Instala con `pip install .[publish]` y configura KAGGLE_USERNAME/KAGGLE_KEY.")
-    subprocess.run(cmd, check=True)
-    return cmd
+        raise RuntimeError(
+            "CLI `kaggle` no instalado. Instala con `pip install .[publish]` y configura "
+            "`KAGGLE_API_TOKEN` (o `KAGGLE_TOKEN`) para el token único de Kaggle."
+        )
+
+    env = _build_kaggle_env()
+    if create_new:
+        subprocess.run(create_cmd, check=True, env=env)
+        return create_cmd
+
+    proc = subprocess.run(version_cmd, capture_output=True, text=True, env=env)
+    if proc.returncode == 0:
+        return version_cmd
+
+    combined = f"{proc.stdout}\n{proc.stderr}".lower()
+    if "404" in combined or "not found" in combined or "does not exist" in combined:
+        subprocess.run(create_cmd, check=True, env=env)
+        return create_cmd
+
+    raise subprocess.CalledProcessError(proc.returncode, version_cmd, output=proc.stdout, stderr=proc.stderr)
 
 
 def sync_with_rclone(
