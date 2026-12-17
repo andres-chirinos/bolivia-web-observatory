@@ -64,13 +64,15 @@ jobs:
           fi
           observatory-cli monitor-and-archive \
             --seeds seeds/gob_bo.txt seeds/edu_bo.txt seeds/medios_bo.txt seeds/discovered_bo.txt \
+            --prune-unlisted \
             $EXTRA_ARGS \
             | tee /tmp/monitor-summary.json
 
-      - name: Profile technologies, external links, DNS hygiene & Wayback coverage
+      - name: Profile technologies, external links, DNS hygiene & Wayback coverage (new/missing sites)
         run: |
           observatory-cli profile \
             --seeds seeds/gob_bo.txt seeds/edu_bo.txt seeds/medios_bo.txt seeds/discovered_bo.txt \
+            --only-missing \
             --workers 10
 
       - name: Export observatory JSON payload for Astro dashboard

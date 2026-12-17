@@ -183,7 +183,13 @@ def update_domain_state(
 
     outages: list[dict[str, Any]] = [dict(o) for o in (entry.get("outage_history") or [])]
 
+    has_dns = obs.get("dns_active")
+    if has_dns is None and "ip" in obs:
+        has_dns = bool(obs.get("ip"))
+
     def _plain_outage_reason(code: int) -> str:
+        if has_dns is False:
+            return "Sin registro DNS activo"
         if code == 503:
             return "Servidor sobrecargado o en mantenimiento"
         if code == 502 or code == 504:
@@ -250,6 +256,11 @@ def update_domain_state(
     else:
         bucket["status"] = "degraded"
     entry["uptime_history"] = history[-30:]
+
+    if has_dns is not None:
+        entry["dns_active"] = bool(has_dns)
+        if not has_dns:
+            entry["ip"] = ""
 
     for key in (
         "resolved_host",

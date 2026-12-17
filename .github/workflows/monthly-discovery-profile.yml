@@ -46,7 +46,7 @@ jobs:
           restore-keys: |
             observatory-site-state-
 
-      - name: Expand .bo domain list (NIC.BO + crt.sh PostgreSQL/Web)
+      - name: Expand .bo domain list (NIC.BO + crt.sh PostgreSQL/Web, active DNS only)
         run: |
           observatory-cli discover \
             --seeds seeds/gob_bo.txt seeds/edu_bo.txt seeds/medios_bo.txt seeds/discovered_bo.txt \
@@ -54,6 +54,7 @@ jobs:
             --crtsh-source db \
             --max-per-root 8 \
             --max-export 120 \
+            --verify-dns \
             --export-bo-seeds seeds/discovered_bo.txt \
             | tee /tmp/discover-summary.json
 

@@ -80,7 +80,16 @@ def build_dashboard_payload(
 
     for domain in sorted(state.keys()):
         entry = state[domain]
+        portal = wl.get_portal(domain)
+        is_featured = bool(portal.featured) if portal else False
         status = entry.get("status", "unknown")
+        dns_active = entry.get("dns_active")
+        if dns_active is None:
+            dns_active = bool(entry.get("ip")) or status == "up"
+        # Do not clutter the live dashboard with retired non-whitelisted subdomains that have no active DNS record
+        if wl.portals_by_domain and not is_featured and status == "down" and not dns_active:
+            continue
+
         if status == "up":
             up_count += 1
         elif status == "down":
@@ -129,8 +138,6 @@ def build_dashboard_payload(
         sector = _classify_sector(domain)
         sector_counter[sector] += 1
 
-        portal = wl.get_portal(domain)
-        is_featured = bool(portal.featured) if portal else False
         priority = portal.priority if portal else 9999
         display_name = portal.name if portal else ""
         if portal:
@@ -159,6 +166,7 @@ def build_dashboard_payload(
             {
                 "domain": domain,
                 "resolved_host": resolved_host,
+                "dns_active": bool(dns_active),
                 "display_name": display_name,
                 "featured": is_featured,
                 "priority": priority,

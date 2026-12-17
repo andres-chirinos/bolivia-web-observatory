@@ -12,6 +12,7 @@ portal on a subdomain instead of the bare apex domain.
 from __future__ import annotations
 
 import datetime
+import ipaddress
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -25,6 +26,20 @@ def _first_ok(rows: list[dict[str, str]]) -> dict[str, str]:
         if r.get("ok") == "True":
             return r
     return rows[0] if rows else {}
+
+
+def _extract_valid_ip(raw_output: str) -> str:
+    """Extract first valid IPv4/IPv6 address from dnslookup output (ignores CNAMEs and dig error lines)."""
+    for line in (raw_output or "").splitlines():
+        token = line.strip()
+        if not token or token.startswith(";"):
+            continue
+        try:
+            ipaddress.ip_address(token)
+            return token
+        except ValueError:
+            continue
+    return ""
 
 
 def _probe_site_meta(
@@ -81,7 +96,7 @@ def monitor_single_host(
         try:
             dns_row = _first_ok(runner.run_csv("datasets/dnslookup", {"target": cand, "record_type": "A"}))
             if dns_row.get("ok") == "True" and dns_row.get("raw_output"):
-                cand_ip = dns_row["raw_output"].splitlines()[0].strip()
+                cand_ip = _extract_valid_ip(dns_row["raw_output"])
         except Exception:
             cand_ip = ""
 
@@ -115,6 +130,8 @@ def monitor_single_host(
         elif first_dns is not None:
             resolved_host, ip = first_dns
 
+    dns_active = bool(ip)
+
     # 2. IP / ASN enrichment via ip.guide (HTTPS)
     asn, org, country, city, cidr = "", "", "", "", ""
     if ip:
@@ -131,50 +148,53 @@ def monitor_single_host(
         except Exception:
             pass
 
-    # 3. ICMP Ping against effective host
+    # 3. ICMP Ping against effective host (only when DNS resolves)
     ping_avg: float = -1.0
     ping_ok = False
-    try:
-        p = _first_ok(runner.run_csv("datasets/ping", {"target": resolved_host}))
-        if p.get("ok") == "True" and p.get("ping_avg"):
-            ping_avg = float(p["ping_avg"])
-            ping_ok = True
-    except Exception:
-        pass
+    if dns_active:
+        try:
+            p = _first_ok(runner.run_csv("datasets/ping", {"target": resolved_host}))
+            if p.get("ok") == "True" and p.get("ping_avg"):
+                ping_avg = float(p["ping_avg"])
+                ping_ok = True
+        except Exception:
+            pass
 
-    # 5. Live TLS inspection (including expired/self-signed) against effective host
+    # 5. Live TLS inspection against effective host (only when DNS resolves)
     tls_row_out: dict[str, Any] | None = None
     ssl_expiry, ssl_issuer, tls_version = "", "", ""
     tls_cert_valid = False
-    try:
-        t = _first_ok(runner.run_csv("datasets/tls-audit", {"target": resolved_host}))
-        if t.get("ok") == "True":
-            ssl_expiry = t.get("tls_not_after", "")
-            ssl_issuer = t.get("tls_issuer", "")
-            tls_version = t.get("tls_version", "")
-            tls_cert_valid = t.get("tls_cert_valid") == "True"
-            tls_row_out = {
-                "timestamp": now_iso,
-                "domain": host,
-                "resolved_host": resolved_host,
-                "tls_version": tls_version,
-                "tls_cipher": t.get("tls_cipher", ""),
-                "tls_cert_valid": tls_cert_valid,
-                "tls_validation_error": t.get("tls_validation_error", ""),
-                "tls_subject_cn": t.get("tls_subject_cn", ""),
-                "tls_issuer": ssl_issuer,
-                "tls_not_before": t.get("tls_not_before", ""),
-                "tls_not_after": ssl_expiry,
-                "tls_days_to_expiry": int(t["tls_days_to_expiry"]) if t.get("tls_days_to_expiry") else None,
-                "tls_san_count": int(t["tls_san_count"]) if t.get("tls_san_count") else 0,
-            }
-    except Exception:
-        pass
+    if dns_active:
+        try:
+            t = _first_ok(runner.run_csv("datasets/tls-audit", {"target": resolved_host}))
+            if t.get("ok") == "True":
+                ssl_expiry = t.get("tls_not_after", "")
+                ssl_issuer = t.get("tls_issuer", "")
+                tls_version = t.get("tls_version", "")
+                tls_cert_valid = t.get("tls_cert_valid") == "True"
+                tls_row_out = {
+                    "timestamp": now_iso,
+                    "domain": host,
+                    "resolved_host": resolved_host,
+                    "tls_version": tls_version,
+                    "tls_cipher": t.get("tls_cipher", ""),
+                    "tls_cert_valid": tls_cert_valid,
+                    "tls_validation_error": t.get("tls_validation_error", ""),
+                    "tls_subject_cn": t.get("tls_subject_cn", ""),
+                    "tls_issuer": ssl_issuer,
+                    "tls_not_before": t.get("tls_not_before", ""),
+                    "tls_not_after": ssl_expiry,
+                    "tls_days_to_expiry": int(t["tls_days_to_expiry"]) if t.get("tls_days_to_expiry") else None,
+                    "tls_san_count": int(t["tls_san_count"]) if t.get("tls_san_count") else 0,
+                }
+        except Exception:
+            pass
 
     metric_row = {
         "timestamp": now_iso,
         "domain": host,
         "resolved_host": resolved_host,
+        "dns_active": dns_active,
         "is_active": bool(ping_ok or http_ok),
         "ip": ip,
         "cidr": cidr,

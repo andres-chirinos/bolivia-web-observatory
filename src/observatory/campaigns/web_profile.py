@@ -92,6 +92,7 @@ def run_web_profile(
     max_workers: int = 8,
     state_file: Any = None,
     whitelist: WhitelistConfig | None = None,
+    only_missing: bool = False,
 ) -> dict[str, int]:
     from pathlib import Path
     from observatory.change_detector import (
@@ -112,6 +113,15 @@ def run_web_profile(
 
     existing_state = load_site_state(Path(state_file)) if state_file is not None else {}
 
+    target_domains: list[str] = []
+    for host in domains:
+        prev = existing_state.get(host) or {}
+        if prev.get("dns_active") is False:
+            continue
+        if only_missing and (prev.get("technologies") or prev.get("wb_total_snapshots") is not None):
+            continue
+        target_domains.append(host)
+
     def _effective_for(host: str) -> str:
         prev_resolved = str((existing_state.get(host) or {}).get("resolved_host") or "").strip().lower()
         if prev_resolved:
@@ -125,7 +135,7 @@ def run_web_profile(
     with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
         futures = {
             pool.submit(_profile_single_host, runner, host, effective_host=_effective_for(host)): host
-            for host in domains
+            for host in target_domains
         }
         for fut in as_completed(futures):
             host = futures[fut]

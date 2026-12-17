@@ -63,6 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_disc.add_argument("--export-bo-seeds", default=None, help="Actualiza archivo .txt de dominios .bo descubiertos")
     p_disc.add_argument("--max-per-root", type=int, default=12, help="Máximo de subdominios exportados por raíz")
     p_disc.add_argument("--max-export", type=int, default=None, help="Tope total de dominios en el archivo exportado")
+    p_disc.add_argument("--verify-dns", action="store_true", help="Verifica DNS activo antes de exportar a discovered_bo.txt")
 
     # whois-refresh
     p_whois = sub.add_parser("whois-refresh", help="Refresca WHOIS .bo vencidos (fecha_corte <= hoy) con split TLP")
@@ -87,6 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ma.add_argument("--state-file", default=None)
     p_ma.add_argument("--no-local-warc", action="store_true", help="Desactiva captura WARC local en esta corrida")
     p_ma.add_argument("--max-saves", type=int, default=None, help="Override del tope de archivados por corrida")
+    p_ma.add_argument("--prune-unlisted", action="store_true", help="Elimina de site_state.json dominios que ya no están en seeds/whitelist")
 
     # profile
     p_prof = sub.add_parser("profile", help="Perfila stack (tech-detect), metadatos/grafo, dns-sec y wayback-cdx")
@@ -94,6 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_prof.add_argument("--seeds", nargs="+", default=None)
     p_prof.add_argument("--workers", type=int, default=None)
     p_prof.add_argument("--state-file", default=None)
+    p_prof.add_argument("--only-missing", action="store_true", help="Perfila solo sitios sin tecnologías/Wayback en estado")
 
     # archive
     p_arch = sub.add_parser("archive", help="Archiva sitios en WARC (wget o browser) + bóveda SHA-256 + opcional Wayback Save")
@@ -156,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
             export_bo_seed_file=args.export_bo_seeds,
             max_per_root=args.max_per_root,
             max_export_domains=args.max_export,
+            verify_dns=bool(args.verify_dns),
         )
         print(json.dumps(res, indent=2))
         return 0
@@ -199,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
             max_workers=args.workers or cfg.max_workers,
             whitelist=whitelist,
             host_resolution=cfg.host_resolution,
+            prune_unlisted=bool(args.prune_unlisted),
         )
         print(json.dumps(res, indent=2))
         return 0
@@ -213,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
             max_workers=args.workers or cfg.max_workers,
             state_file=sf,
             whitelist=whitelist,
+            only_missing=bool(args.only_missing),
         )
         print(json.dumps(res, indent=2))
         return 0

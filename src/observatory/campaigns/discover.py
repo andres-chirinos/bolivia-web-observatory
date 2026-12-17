@@ -47,7 +47,12 @@ _NOISE_PREFIXES = (
     "test.",
     "testing.",
     "staging.",
+    "beta.",
     "pre-",
+    "lyncdiscover.",
+    "dialin.",
+    "sip.",
+    "lsrp.",
     "localhost.",
 )
 
@@ -79,6 +84,22 @@ def _is_web_monitor_candidate(domain: str) -> bool:
     return True
 
 
+def has_active_dns(domain: str) -> bool:
+    """Return True if `domain` or `www.<domain>` currently resolves to an IP address in DNS."""
+    import socket
+
+    clean = domain.strip().lower().rstrip(".")
+    targets = [clean] if clean.startswith("www.") else [clean, f"www.{clean}"]
+    for host in targets:
+        try:
+            infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+            if infos:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def run_discovery(
     runner: ODKNToolRunner,
     warehouse: Warehouse,
@@ -89,7 +110,9 @@ def run_discovery(
     export_bo_seed_file: Any = None,
     max_per_root: int = 12,
     max_export_domains: int | None = None,
+    verify_dns: bool = False,
 ) -> dict[str, int]:
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     from pathlib import Path
 
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -122,8 +145,6 @@ def run_discovery(
                 _record(r["whois_dominio"], "whois_bo", kw)
 
     # Subdomain enumeration via crt.sh (db with error-only fallback to web, bounded concurrency)
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-
     primary_res = "crtsh-db-csv" if crtsh_source == "db" else "crtsh-web-csv"
     fallback_res = "crtsh-web-csv" if crtsh_source == "db" else "crtsh-db-csv"
     seed_set = {d.strip().lower().lstrip("*.").rstrip(".") for d in seed_domains}
@@ -169,6 +190,7 @@ def run_discovery(
 
     bo_domains = sorted(d for d in discovered if d.endswith(".bo"))
     exported_count = len(bo_domains)
+    pruned_no_dns = 0
     if export_bo_seed_file is not None:
         seed_out = Path(export_bo_seed_file)
         existing: set[str] = set()
@@ -180,7 +202,7 @@ def run_discovery(
             }
 
         # Select clean web-monitorable .bo domains while keeping per-root balance
-        selected: set[str] = set(existing)
+        selected: set[str] = {d for d in existing if _is_web_monitor_candidate(d)}
         per_root_added: dict[str, int] = {}
 
         # Always keep seed & WHOIS-discovered base .bo domains first
@@ -191,9 +213,28 @@ def run_discovery(
             if row["source"] in ("seed", "whois_bo"):
                 selected.add(d)
 
+        # Optionally verify live DNS across candidates so dead historical crt.sh certs never pollute seeds
+        candidates_for_subs = [d for d in bo_domains if d not in selected and _is_web_monitor_candidate(d)]
+        dns_ok_set: set[str] | None = None
+        if verify_dns:
+            to_check = sorted(selected | set(candidates_for_subs[:400]))
+            dns_ok_set = set()
+            with ThreadPoolExecutor(max_workers=24) as dns_pool:
+                dns_futs = {dns_pool.submit(has_active_dns, d): d for d in to_check}
+                for df in as_completed(dns_futs):
+                    dom = dns_futs[df]
+                    try:
+                        if df.result():
+                            dns_ok_set.add(dom)
+                    except Exception:
+                        continue
+            before_sel = len(selected)
+            selected = {d for d in selected if d in dns_ok_set or d in seed_set}
+            pruned_no_dns = before_sel - len(selected)
+
         # Then add balanced web-relevant subdomains per root (up to max_per_root each)
-        for d in bo_domains:
-            if d in selected or not _is_web_monitor_candidate(d):
+        for d in candidates_for_subs:
+            if dns_ok_set is not None and d not in dns_ok_set:
                 continue
             root = str(discovered[d].get("seed_root") or "")
             if max_per_root > 0 and per_root_added.get(root, 0) >= max_per_root:
@@ -203,8 +244,7 @@ def run_discovery(
 
         merged = sorted(selected)
         if max_export_domains is not None and max_export_domains > 0 and len(merged) > max_export_domains:
-            # Always preserve existing entries + shortest/cleanest new domains up to cap
-            preserved = sorted(existing)
+            preserved = sorted(d for d in existing if d in selected)
             extras = [d for d in merged if d not in existing]
             extras.sort(key=lambda d: (d.count("."), len(d), d))
             merged = sorted(set(preserved) | set(extras[: max(0, max_export_domains - len(preserved))]))
@@ -222,5 +262,6 @@ def run_discovery(
         "discovered_total": len(catalog_rows),
         "bo_domains_total": len(bo_domains),
         "bo_domains_exported": exported_count,
+        "pruned_no_dns": pruned_no_dns,
         "crtsh_roots_queried": len(base_roots),
     }

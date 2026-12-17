@@ -337,6 +337,38 @@ def test_kaggle_single_token_env_and_discovery_noise_filter(tmp_path):
     assert "cpanel.umsa.bo" not in exported
 
 
+def test_dns_ip_validation_and_nxdomain_dashboard_filter(tmp_path):
+    from observatory.campaigns.monitor import _extract_valid_ip
+    from observatory.change_detector import save_site_state, update_domain_state
+    from observatory.config import load_whitelist
+    from observatory.dashboard.builder import build_dashboard_payload
+
+    assert _extract_valid_ip("abi.bo.\n190.181.17.110\n") == "190.181.17.110"
+    assert _extract_valid_ip("abi.bo.\n") == ""
+    assert _extract_valid_ip(";; communications error to 127.0.0.53#53: timed out\n") == ""
+
+    wl = load_whitelist(OBS_ROOT / "config" / "whitelist.yaml")
+    sf = tmp_path / "site_state.json"
+    st_dead_sub = update_domain_state(None, {"is_active": False, "dns_active": False, "ip": "", "http_status": 0})
+    st_real_down = update_domain_state(None, {"is_active": False, "dns_active": True, "ip": "131.0.2.36", "http_status": 0})
+    st_featured_nodns = update_domain_state(None, {"is_active": False, "dns_active": False, "ip": "", "http_status": 0})
+    assert st_dead_sub["outage_history"][0]["reason"] == "Sin registro DNS activo"
+    save_site_state(
+        sf,
+        {
+            "anticipada2024.ine.gob.bo": st_dead_sub,
+            "archivohistorico.lapaz.bo": st_real_down,
+            "lapaz.bo": st_featured_nodns,
+        },
+    )
+
+    payload = build_dashboard_payload(sf, whitelist=wl)
+    shown = {s["domain"] for s in payload["sites"]}
+    assert "anticipada2024.ine.gob.bo" not in shown  # retired non-whitelisted NXDOMAIN filtered out
+    assert "archivohistorico.lapaz.bo" in shown      # active DNS server that is down stays visible
+    assert "lapaz.bo" in shown                       # whitelisted portal always stays visible
+
+
 def test_observatory_is_itself_a_valid_odkn_v04_bundle():
     proc = subprocess.run(
         ["odkn", "validate", str(OBS_ROOT), "--strict", "--json"],

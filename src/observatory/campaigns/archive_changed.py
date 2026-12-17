@@ -45,11 +45,15 @@ def run_monitor_and_conditional_archive(
     now: datetime.datetime | None = None,
     whitelist: WhitelistConfig | None = None,
     host_resolution: HostResolutionConfig | None = None,
+    prune_unlisted: bool = False,
 ) -> dict[str, Any]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     now = now or datetime.datetime.now(datetime.timezone.utc)
     state = load_site_state(state_file)
+    if prune_unlisted:
+        keep_set = {d.strip().lower() for d in domains}
+        state = {k: v for k, v in state.items() if k in keep_set}
 
     metrics_rows: list[dict[str, Any]] = []
     tls_rows: list[dict[str, Any]] = []
